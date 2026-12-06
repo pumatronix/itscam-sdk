@@ -220,7 +220,9 @@ ENV DOTNET_NOLOGO=1
 
 # DocFX is the C# / .NET API reference generator. Installed under a
 # shared tool path so the builder user (created below) can run it too.
-RUN dotnet tool install --tool-path /usr/local/dotnet-tools docfx
+# Pinned: docfx 2.82.0 ships only net10.0/net11.0 tools and fails to install
+# on the .NET 8 SDK above ("DotnetToolSettings.xml was not found").
+RUN dotnet tool install --tool-path /usr/local/dotnet-tools docfx --version 2.81.0
 ENV PATH=/usr/local/dotnet-tools:$PATH
 
 # pdoc generates the Python wrapper's API reference. The package is
