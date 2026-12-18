@@ -6,61 +6,78 @@ components:
     FlashTestAttempt:
       title: FlashTestAttempt
       type: object
-      description: Last test, or why the last scheduled one was skipped (FlashTestRun fields when it ran)
+      nullable: true
+      description: |
+        Last test, or why the last one was skipped (FlashTestRun fields when it ran). Null before the first one. When the camera service restarts, the last one that ran
       properties:
         time:
           type: integer
           format: int64
         skipped:
           type: string
-          description: pipelineNotReady, busy, noFlashInProfile or irFilterClosed
+          description: pipelineNotReady, busy (triggers or snapshots are coming in), profileChanged (less than 5 min ago), sceneNotDark, noFlashInProfile or irFilterClosed
+        skippedInARow:
+          type: integer
+          description: With skipped, checks that skipped a scheduled test since the last one that ran or the camera service started
         out:
           type: integer
-        outcome:
-          type: string
-          description: pass, weak, fail, inconclusive
-        reason:
-          type: string
-        delta:
-          type: number
-    FlashTestBaseline:
-      title: FlashTestBaseline
-      type: object
-      description: Light the output adds at one exposure, learned from its passing runs
-      properties:
-        delta:
-          type: number
-        runs:
-          type: integer
+          description: Flash output, as in the profiles
         power:
           type: integer
+          description: Flash power, in percent
         shutter:
           type: integer
           format: int64
+          description: Shutter, in microseconds
         gain:
           type: integer
           format: int64
+          description: Gain, in millibels
+        outcome:
+          type: string
+          description: pass, fail, inconclusive
+        reason:
+          type: string
+          description: Why it was inconclusive (motion, saturated, ambient (no flash seen, in a scene that isn't dark), noise, weakSignal (a little light, too little to pass and too much to fail), capture, flashNotApplied)
+        delta:
+          type: number
+          description: Luma (0-255) the flash added
+        noise:
+          type: number
+          description: Luma difference between the captures without flash
+        ambient:
+          type: number
+          description: Mean luma without flash, which the black level may keep over 0 in the dark
+        usableFraction:
+          type: number
+          description: Part of the image that neither moved nor saturated
     FlashTestOutput:
       title: FlashTestOutput
       type: object
       properties:
         out:
           type: integer
+        inCurrentProfile:
+          type: boolean
+          description: Whether the current profile fires it, so that tests reach it now
         status:
           type: string
-          description: ok, degraded, failed, unknown
-        confidence:
-          type: number
+          description: failed once its last 3 conclusive tests failed, ok otherwise
         lastRun:
           $ref: "#/components/schemas/FlashTestRun"
         lastConclusiveRun:
           $ref: "#/components/schemas/FlashTestRun"
-        baseline:
-          $ref: "#/components/schemas/FlashTestBaseline"
+        lastPass:
+          type: integer
+          format: int64
+          nullable: true
+          description: |
+            Unix time of the last test that passed, kept longer than the runs, null if none: an output that failed without ever lighting the scene may have nothing connected to it
     FlashTestRun:
       title: FlashTestRun
       type: object
-      description: One test of a flash output
+      nullable: true
+      description: One test of a flash output, null when there is none
       properties:
         time:
           type: integer
@@ -82,10 +99,10 @@ components:
           description: Gain, in millibels
         outcome:
           type: string
-          description: pass, weak, fail, inconclusive
+          description: pass, fail, inconclusive
         reason:
           type: string
-          description: Why it was inconclusive (motion, saturated, ambient, noise, weakSignal, capture, flashNotApplied)
+          description: Why it was inconclusive (motion, saturated, ambient (no flash seen, in a scene that isn't dark), noise, weakSignal (a little light, too little to pass and too much to fail), capture, flashNotApplied)
         delta:
           type: number
           description: Luma (0-255) the flash added
@@ -94,7 +111,7 @@ components:
           description: Luma difference between the captures without flash
         ambient:
           type: number
-          description: Mean luma without flash
+          description: Mean luma without flash, which the black level may keep over 0 in the dark
         usableFraction:
           type: number
           description: Part of the image that neither moved nor saturated
@@ -102,19 +119,21 @@ components:
       title: FlashTestStatus
       type: object
       description: |
-        Every intervalMinutes, while no triggers come in (or after five intervals skipped in a row, as on constant trigger), the camera takes three diagnostic captures (without, with and without flash) that no client receives, and measures the light one flash output of the current profile adds. Each output's status comes from its recent conclusive runs, and its confidence (0 to 1) grows with agreeing runs and fades a day after the last one.
+        When enabled (it is off by default), each flash output of the current profile is tested every intervalMinutes: the camera takes a few diagnostic captures, without and with flash, that no client receives, and measures the light the output adds. Only a dark scene tells a flash that fails, so a test that is due waits for one, and until no trigger or snapshot came in the last 10 s and the profile has been the same for 5 min. One that couldn't tell is tried again after 30 min. A trigger or snapshot request that comes in during a test is delayed by up to about half a second, and on the ITSCAM 600 a trigger may be lost. So the test never runs on its own on constant trigger, or while a client keeps requesting snapshots: lastAttempt.skipped tells what the test waits for, and skippedInARow for how many checks, one every 30 s. Only evidence makes a problem: an output is failed once its last 3 conclusive tests failed, and one that passes clears it. Until then it is ok, also before its first test: lastConclusiveRun is null while it was never verified. While disabled, nothing checks the flash on its own: status is ok, outputs only come from earlier runs and POST /run, and the health of /system/telemetry leaves the flash out.
       properties:
         enabled:
           type: boolean
         intervalMinutes:
           type: integer
+        running:
+          type: boolean
+          description: Whether the test started by POST /run hasn't ended yet
         status:
           type: string
-          description: Worst status of the outputs tested (ok, degraded, failed, unknown)
-        confidence:
-          type: number
+          description: failed when any output is failed; ok otherwise, and always while the test is disabled
         outputs:
           type: array
+          description: Outputs set to flash that some profile fires. One not tested yet is ok, with a null lastRun
           items:
             $ref: "#/components/schemas/FlashTestOutput"
         lastAttempt:
@@ -162,7 +181,7 @@ components:
       title: ProcessingStatistics
       type: object
       description: |
-        Captures processed in the last 10, 30 and 60 minutes. A capture is one trigger or snapshot request, counted once: its plates are the distinct texts OCR read across its exposures, its objects the classifier detections of the exposure with most of them.
+        Captures processed in the last 10, 30 and 60 minutes. A capture is one trigger or snapshot request, counted once, also when the majority voting then doesn't send it: its plates are the distinct texts OCR read across its exposures, its objects the classifier detections of the exposure with most of them.
       properties:
         last10Minutes:
           $ref: "#/components/schemas/ProcessingStatisticsWindow"
@@ -218,7 +237,7 @@ components:
         services:
           type: object
           nullable: true
-          description: systemd units by name (camera-daemon, webapp, records, redis, media-server), those present on the model
+          description: systemd units by name (camera-daemon, webapp, records, redis, media-server), those present on the model. Read every 10 s at most
           additionalProperties:
             $ref: "#/components/schemas/TelemetryService"
         camera:
@@ -290,6 +309,12 @@ components:
                   diskUsage:
                     type: integer
                     format: int64
+                  requestsLastMinute:
+                    type: integer
+                    description: HTTP requests the server answered in the last minute, with any status, retries included
+                  lastRequestTime:
+                    type: string
+                    description: When the server last answered an HTTP request, with any status (ISO 8601, UTC), empty before the first one
         network:
           title: TelemetryNetwork
           type: object
@@ -354,7 +379,7 @@ components:
         id:
           type: string
           description: |
-            cameraServiceDown, cameraServiceUnreachable, cameraServiceInitError, pipelineNotReady, serviceDown, storageFull, memoryHigh, flashFailed, flashDegraded, itscamproDisconnected, linceLoginFailed, restApiClientError, or a flash configuration warning (noFlashConfigured, flashWithIrFilterClosed, flashOutputCannotFlash, flashOutputNotFlash, irPassWithoutFlash)
+            cameraServiceDown, cameraServiceUnreachable, cameraServiceInitError, pipelineNotReady, serviceDown, storageFull, memoryHigh, flashFailed, itscamproDisconnected, linceLoginFailed, restApiClientError, or a flash configuration warning (noFlashConfigured, flashWithIrFilterClosed, flashOutputCannotFlash, flashOutputNotFlash, irPassWithoutFlash). Flash issues and warnings only appear while the flash test is enabled; while it is disabled (the default), the flash is unchecked and health says nothing about it. flashFailed comes from 3 failed tests in a row, and is critical for an output that has lit the scene before, and a warning for one that never has, as nothing may be connected to it.
         severity:
           type: string
           description: info, warning, critical
@@ -373,9 +398,6 @@ components:
         out:
           type: integer
           description: Flash output (flash issues and warnings)
-        confidence:
-          type: number
-          description: flashFailed, flashDegraded
         profile:
           type: integer
           description: Flash configuration warnings
@@ -417,6 +439,7 @@ components:
             lastBoot:
               type: integer
               format: int64
+              nullable: true
               description: Unix time, in seconds
         cpu:
           title: TelemetryCpu
@@ -505,6 +528,13 @@ components:
       properties:
         device:
           type: string
+        filesystem:
+          type: string
+          nullable: true
+          description: SD card only (ext4...), null when not mounted and for the disk
+        isMounted:
+          type: boolean
+          description: SD card only
         mountPoint:
           type: string
           nullable: true
