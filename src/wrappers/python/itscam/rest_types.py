@@ -2993,88 +2993,11 @@ class TelemetryDevice:
 
 @dataclass
 class FlashTestAttempt:
-    """Last test, or why the last scheduled one was skipped (FlashTestRun fields when it ran)"""
-
-    delta: Optional[float] = None
-    out: Optional[int] = None
-    outcome: Optional[str] = None
-    """pass, weak, fail, inconclusive"""
-
-    reason: Optional[str] = None
-    skipped: Optional[str] = None
-    """pipelineNotReady, busy, noFlashInProfile or irFilterClosed"""
-
-    time: Optional[int] = None
-
-    @staticmethod
-    def from_dict(obj: Any) -> 'FlashTestAttempt':
-        assert isinstance(obj, dict)
-        delta = from_union([from_float, from_none], obj.get("delta"))
-        out = from_union([from_int, from_none], obj.get("out"))
-        outcome = from_union([from_str, from_none], obj.get("outcome"))
-        reason = from_union([from_str, from_none], obj.get("reason"))
-        skipped = from_union([from_str, from_none], obj.get("skipped"))
-        time = from_union([from_int, from_none], obj.get("time"))
-        return FlashTestAttempt(delta, out, outcome, reason, skipped, time)
-
-    def to_dict(self) -> dict:
-        result: dict = {}
-        if self.delta is not None:
-            result["delta"] = from_union([to_float, from_none], self.delta)
-        if self.out is not None:
-            result["out"] = from_union([from_int, from_none], self.out)
-        if self.outcome is not None:
-            result["outcome"] = from_union([from_str, from_none], self.outcome)
-        if self.reason is not None:
-            result["reason"] = from_union([from_str, from_none], self.reason)
-        if self.skipped is not None:
-            result["skipped"] = from_union([from_str, from_none], self.skipped)
-        if self.time is not None:
-            result["time"] = from_union([from_int, from_none], self.time)
-        return result
-
-
-@dataclass
-class FlashTestBaseline:
-    """Light the output adds at one exposure, learned from its passing runs"""
-
-    delta: Optional[float] = None
-    gain: Optional[int] = None
-    power: Optional[int] = None
-    runs: Optional[int] = None
-    shutter: Optional[int] = None
-
-    @staticmethod
-    def from_dict(obj: Any) -> 'FlashTestBaseline':
-        assert isinstance(obj, dict)
-        delta = from_union([from_float, from_none], obj.get("delta"))
-        gain = from_union([from_int, from_none], obj.get("gain"))
-        power = from_union([from_int, from_none], obj.get("power"))
-        runs = from_union([from_int, from_none], obj.get("runs"))
-        shutter = from_union([from_int, from_none], obj.get("shutter"))
-        return FlashTestBaseline(delta, gain, power, runs, shutter)
-
-    def to_dict(self) -> dict:
-        result: dict = {}
-        if self.delta is not None:
-            result["delta"] = from_union([to_float, from_none], self.delta)
-        if self.gain is not None:
-            result["gain"] = from_union([from_int, from_none], self.gain)
-        if self.power is not None:
-            result["power"] = from_union([from_int, from_none], self.power)
-        if self.runs is not None:
-            result["runs"] = from_union([from_int, from_none], self.runs)
-        if self.shutter is not None:
-            result["shutter"] = from_union([from_int, from_none], self.shutter)
-        return result
-
-
-@dataclass
-class FlashTestRun:
-    """One test of a flash output"""
-
+    """Last test, or why the last one was skipped (FlashTestRun fields when it ran). Null before
+    the first one. When the camera service restarts, the last one that ran
+    """
     ambient: Optional[float] = None
-    """Mean luma without flash"""
+    """Mean luma without flash, which the black level may keep over 0 in the dark"""
 
     delta: Optional[float] = None
     """Luma (0-255) the flash added"""
@@ -3089,14 +3012,109 @@ class FlashTestRun:
     """Flash output, as in the profiles"""
 
     outcome: Optional[str] = None
-    """pass, weak, fail, inconclusive"""
+    """pass, fail, inconclusive"""
 
     power: Optional[int] = None
     """Flash power, in percent"""
 
     reason: Optional[str] = None
-    """Why it was inconclusive (motion, saturated, ambient, noise, weakSignal, capture,
-    flashNotApplied)
+    """Why it was inconclusive (motion, saturated, ambient (no flash seen, in a scene that isn't
+    dark), noise, weakSignal (a little light, too little to pass and too much to fail),
+    capture, flashNotApplied)
+    """
+    shutter: Optional[int] = None
+    """Shutter, in microseconds"""
+
+    skipped: Optional[str] = None
+    """pipelineNotReady, busy (triggers or snapshots are coming in), profileChanged (less than 5
+    min ago), sceneNotDark, noFlashInProfile or irFilterClosed
+    """
+    skipped_in_a_row: Optional[int] = None
+    """With skipped, checks that skipped a scheduled test since the last one that ran or the
+    camera service started
+    """
+    time: Optional[int] = None
+    usable_fraction: Optional[float] = None
+    """Part of the image that neither moved nor saturated"""
+
+    @staticmethod
+    def from_dict(obj: Any) -> 'FlashTestAttempt':
+        assert isinstance(obj, dict)
+        ambient = from_union([from_float, from_none], obj.get("ambient"))
+        delta = from_union([from_float, from_none], obj.get("delta"))
+        gain = from_union([from_int, from_none], obj.get("gain"))
+        noise = from_union([from_float, from_none], obj.get("noise"))
+        out = from_union([from_int, from_none], obj.get("out"))
+        outcome = from_union([from_str, from_none], obj.get("outcome"))
+        power = from_union([from_int, from_none], obj.get("power"))
+        reason = from_union([from_str, from_none], obj.get("reason"))
+        shutter = from_union([from_int, from_none], obj.get("shutter"))
+        skipped = from_union([from_str, from_none], obj.get("skipped"))
+        skipped_in_a_row = from_union([from_int, from_none], obj.get("skippedInARow"))
+        time = from_union([from_int, from_none], obj.get("time"))
+        usable_fraction = from_union([from_float, from_none], obj.get("usableFraction"))
+        return FlashTestAttempt(ambient, delta, gain, noise, out, outcome, power, reason, shutter, skipped, skipped_in_a_row, time, usable_fraction)
+
+    def to_dict(self) -> dict:
+        result: dict = {}
+        if self.ambient is not None:
+            result["ambient"] = from_union([to_float, from_none], self.ambient)
+        if self.delta is not None:
+            result["delta"] = from_union([to_float, from_none], self.delta)
+        if self.gain is not None:
+            result["gain"] = from_union([from_int, from_none], self.gain)
+        if self.noise is not None:
+            result["noise"] = from_union([to_float, from_none], self.noise)
+        if self.out is not None:
+            result["out"] = from_union([from_int, from_none], self.out)
+        if self.outcome is not None:
+            result["outcome"] = from_union([from_str, from_none], self.outcome)
+        if self.power is not None:
+            result["power"] = from_union([from_int, from_none], self.power)
+        if self.reason is not None:
+            result["reason"] = from_union([from_str, from_none], self.reason)
+        if self.shutter is not None:
+            result["shutter"] = from_union([from_int, from_none], self.shutter)
+        if self.skipped is not None:
+            result["skipped"] = from_union([from_str, from_none], self.skipped)
+        if self.skipped_in_a_row is not None:
+            result["skippedInARow"] = from_union([from_int, from_none], self.skipped_in_a_row)
+        if self.time is not None:
+            result["time"] = from_union([from_int, from_none], self.time)
+        if self.usable_fraction is not None:
+            result["usableFraction"] = from_union([to_float, from_none], self.usable_fraction)
+        return result
+
+
+@dataclass
+class FlashTestRun:
+    """One test of a flash output, null when there is none"""
+
+    ambient: Optional[float] = None
+    """Mean luma without flash, which the black level may keep over 0 in the dark"""
+
+    delta: Optional[float] = None
+    """Luma (0-255) the flash added"""
+
+    gain: Optional[int] = None
+    """Gain, in millibels"""
+
+    noise: Optional[float] = None
+    """Luma difference between the captures without flash"""
+
+    out: Optional[int] = None
+    """Flash output, as in the profiles"""
+
+    outcome: Optional[str] = None
+    """pass, fail, inconclusive"""
+
+    power: Optional[int] = None
+    """Flash power, in percent"""
+
+    reason: Optional[str] = None
+    """Why it was inconclusive (motion, saturated, ambient (no flash seen, in a scene that isn't
+    dark), noise, weakSignal (a little light, too little to pass and too much to fail),
+    capture, flashNotApplied)
     """
     shutter: Optional[int] = None
     """Shutter, in microseconds"""
@@ -3152,33 +3170,38 @@ class FlashTestRun:
 
 @dataclass
 class FlashTestOutput:
-    baseline: Optional[FlashTestBaseline] = None
-    confidence: Optional[float] = None
+    in_current_profile: Optional[bool] = None
+    """Whether the current profile fires it, so that tests reach it now"""
+
     last_conclusive_run: Optional[FlashTestRun] = None
+    last_pass: Optional[int] = None
+    """Unix time of the last test that passed, kept longer than the runs, null if none: an
+    output that failed without ever lighting the scene may have nothing connected to it
+    """
     last_run: Optional[FlashTestRun] = None
     out: Optional[int] = None
     status: Optional[str] = None
-    """ok, degraded, failed, unknown"""
+    """failed once its last 3 conclusive tests failed, ok otherwise"""
 
     @staticmethod
     def from_dict(obj: Any) -> 'FlashTestOutput':
         assert isinstance(obj, dict)
-        baseline = from_union([FlashTestBaseline.from_dict, from_none], obj.get("baseline"))
-        confidence = from_union([from_float, from_none], obj.get("confidence"))
+        in_current_profile = from_union([from_bool, from_none], obj.get("inCurrentProfile"))
         last_conclusive_run = from_union([FlashTestRun.from_dict, from_none], obj.get("lastConclusiveRun"))
+        last_pass = from_union([from_int, from_none], obj.get("lastPass"))
         last_run = from_union([FlashTestRun.from_dict, from_none], obj.get("lastRun"))
         out = from_union([from_int, from_none], obj.get("out"))
         status = from_union([from_str, from_none], obj.get("status"))
-        return FlashTestOutput(baseline, confidence, last_conclusive_run, last_run, out, status)
+        return FlashTestOutput(in_current_profile, last_conclusive_run, last_pass, last_run, out, status)
 
     def to_dict(self) -> dict:
         result: dict = {}
-        if self.baseline is not None:
-            result["baseline"] = from_union([lambda x: to_class(FlashTestBaseline, x), from_none], self.baseline)
-        if self.confidence is not None:
-            result["confidence"] = from_union([to_float, from_none], self.confidence)
+        if self.in_current_profile is not None:
+            result["inCurrentProfile"] = from_union([from_bool, from_none], self.in_current_profile)
         if self.last_conclusive_run is not None:
             result["lastConclusiveRun"] = from_union([lambda x: to_class(FlashTestRun, x), from_none], self.last_conclusive_run)
+        if self.last_pass is not None:
+            result["lastPass"] = from_union([from_int, from_none], self.last_pass)
         if self.last_run is not None:
             result["lastRun"] = from_union([lambda x: to_class(FlashTestRun, x), from_none], self.last_run)
         if self.out is not None:
@@ -3229,38 +3252,51 @@ class FlashTestWarning:
 
 @dataclass
 class FlashTestStatus:
-    """Every intervalMinutes, while no triggers come in (or after five intervals skipped in a
-    row, as on constant trigger), the camera takes three diagnostic captures (without, with
-    and without flash) that no client receives, and measures the light one flash output of
-    the current profile adds. Each output's status comes from its recent conclusive runs, and
-    its confidence (0 to 1) grows with agreeing runs and fades a day after the last one.
+    """When enabled (it is off by default), each flash output of the current profile is tested
+    every intervalMinutes: the camera takes a few diagnostic captures, without and with
+    flash, that no client receives, and measures the light the output adds. Only a dark scene
+    tells a flash that fails, so a test that is due waits for one, and until no trigger or
+    snapshot came in the last 10 s and the profile has been the same for 5 min. One that
+    couldn't tell is tried again after 30 min. A trigger or snapshot request that comes in
+    during a test is delayed by up to about half a second, and on the ITSCAM 600 a trigger
+    may be lost. So the test never runs on its own on constant trigger, or while a client
+    keeps requesting snapshots: lastAttempt.skipped tells what the test waits for, and
+    skippedInARow for how many checks, one every 30 s. Only evidence makes a problem: an
+    output is failed once its last 3 conclusive tests failed, and one that passes clears it.
+    Until then it is ok, also before its first test: lastConclusiveRun is null while it was
+    never verified. While disabled, nothing checks the flash on its own: status is ok,
+    outputs only come from earlier runs and POST /run, and the health of /system/telemetry
+    leaves the flash out.
     """
-    confidence: Optional[float] = None
     enabled: Optional[bool] = None
     interval_minutes: Optional[int] = None
     last_attempt: Optional[FlashTestAttempt] = None
     outputs: Optional[List[FlashTestOutput]] = None
+    """Outputs set to flash that some profile fires. One not tested yet is ok, with a null
+    lastRun
+    """
+    running: Optional[bool] = None
+    """Whether the test started by POST /run hasn't ended yet"""
+
     status: Optional[str] = None
-    """Worst status of the outputs tested (ok, degraded, failed, unknown)"""
+    """failed when any output is failed; ok otherwise, and always while the test is disabled"""
 
     warnings: Optional[List[FlashTestWarning]] = None
 
     @staticmethod
     def from_dict(obj: Any) -> 'FlashTestStatus':
         assert isinstance(obj, dict)
-        confidence = from_union([from_float, from_none], obj.get("confidence"))
         enabled = from_union([from_bool, from_none], obj.get("enabled"))
         interval_minutes = from_union([from_int, from_none], obj.get("intervalMinutes"))
         last_attempt = from_union([FlashTestAttempt.from_dict, from_none], obj.get("lastAttempt"))
         outputs = from_union([lambda x: from_list(FlashTestOutput.from_dict, x), from_none], obj.get("outputs"))
+        running = from_union([from_bool, from_none], obj.get("running"))
         status = from_union([from_str, from_none], obj.get("status"))
         warnings = from_union([lambda x: from_list(FlashTestWarning.from_dict, x), from_none], obj.get("warnings"))
-        return FlashTestStatus(confidence, enabled, interval_minutes, last_attempt, outputs, status, warnings)
+        return FlashTestStatus(enabled, interval_minutes, last_attempt, outputs, running, status, warnings)
 
     def to_dict(self) -> dict:
         result: dict = {}
-        if self.confidence is not None:
-            result["confidence"] = from_union([to_float, from_none], self.confidence)
         if self.enabled is not None:
             result["enabled"] = from_union([from_bool, from_none], self.enabled)
         if self.interval_minutes is not None:
@@ -3269,6 +3305,8 @@ class FlashTestStatus:
             result["lastAttempt"] = from_union([lambda x: to_class(FlashTestAttempt, x), from_none], self.last_attempt)
         if self.outputs is not None:
             result["outputs"] = from_union([lambda x: from_list(lambda x: to_class(FlashTestOutput, x), x), from_none], self.outputs)
+        if self.running is not None:
+            result["running"] = from_union([from_bool, from_none], self.running)
         if self.status is not None:
             result["status"] = from_union([from_str, from_none], self.status)
         if self.warnings is not None:
@@ -3282,10 +3320,14 @@ class TelemetryHealthIssue:
 
     id: str
     """cameraServiceDown, cameraServiceUnreachable, cameraServiceInitError, pipelineNotReady,
-    serviceDown, storageFull, memoryHigh, flashFailed, flashDegraded, itscamproDisconnected,
+    serviceDown, storageFull, memoryHigh, flashFailed, itscamproDisconnected,
     linceLoginFailed, restApiClientError, or a flash configuration warning
     (noFlashConfigured, flashWithIrFilterClosed, flashOutputCannotFlash, flashOutputNotFlash,
-    irPassWithoutFlash)
+    irPassWithoutFlash). Flash issues and warnings only appear while the flash test is
+    enabled; while it is disabled (the default), the flash is unchecked and health says
+    nothing about it. flashFailed comes from 3 failed tests in a row, and is critical for an
+    output that has lit the scene before, and a warning for one that never has, as nothing
+    may be connected to it.
     """
     message: str
     """English text, for logs; use id to show it"""
@@ -3298,9 +3340,6 @@ class TelemetryHealthIssue:
 
     code: Optional[int] = None
     """restApiClientError"""
-
-    confidence: Optional[float] = None
-    """flashFailed, flashDegraded"""
 
     device: Optional[str] = None
     """storageFull (disk or sdCard)"""
@@ -3331,7 +3370,6 @@ class TelemetryHealthIssue:
         severity = from_str(obj.get("severity"))
         client_id = from_union([from_int, from_none], obj.get("clientId"))
         code = from_union([from_int, from_none], obj.get("code"))
-        confidence = from_union([from_float, from_none], obj.get("confidence"))
         device = from_union([from_str, from_none], obj.get("device"))
         out = from_union([from_int, from_none], obj.get("out"))
         profile = from_union([from_int, from_none], obj.get("profile"))
@@ -3339,7 +3377,7 @@ class TelemetryHealthIssue:
         service = from_union([from_str, from_none], obj.get("service"))
         status = from_union([from_str, from_none], obj.get("status"))
         used_pct = from_union([from_float, from_none], obj.get("usedPct"))
-        return TelemetryHealthIssue(id, message, severity, client_id, code, confidence, device, out, profile, profile_name, service, status, used_pct)
+        return TelemetryHealthIssue(id, message, severity, client_id, code, device, out, profile, profile_name, service, status, used_pct)
 
     def to_dict(self) -> dict:
         result: dict = {}
@@ -3350,8 +3388,6 @@ class TelemetryHealthIssue:
             result["clientId"] = from_union([from_int, from_none], self.client_id)
         if self.code is not None:
             result["code"] = from_union([from_int, from_none], self.code)
-        if self.confidence is not None:
-            result["confidence"] = from_union([to_float, from_none], self.confidence)
         if self.device is not None:
             result["device"] = from_union([from_str, from_none], self.device)
         if self.out is not None:
@@ -3429,7 +3465,13 @@ class TelemetryRESTAPIClient:
     """Requests saved to disk, waiting to be sent again"""
 
     id: Optional[int] = None
+    last_request_time: Optional[str] = None
+    """When the server last answered an HTTP request, with any status (ISO 8601, UTC), empty
+    before the first one
+    """
     message: Optional[str] = None
+    requests_last_minute: Optional[int] = None
+    """HTTP requests the server answered in the last minute, with any status, retries included"""
 
     @staticmethod
     def from_dict(obj: Any) -> 'TelemetryRESTAPIClient':
@@ -3439,8 +3481,10 @@ class TelemetryRESTAPIClient:
         enabled = from_union([from_bool, from_none], obj.get("enabled"))
         file_count = from_union([from_int, from_none], obj.get("fileCount"))
         id = from_union([from_int, from_none], obj.get("id"))
+        last_request_time = from_union([from_str, from_none], obj.get("lastRequestTime"))
         message = from_union([from_str, from_none], obj.get("message"))
-        return TelemetryRESTAPIClient(code, disk_usage, enabled, file_count, id, message)
+        requests_last_minute = from_union([from_int, from_none], obj.get("requestsLastMinute"))
+        return TelemetryRESTAPIClient(code, disk_usage, enabled, file_count, id, last_request_time, message, requests_last_minute)
 
     def to_dict(self) -> dict:
         result: dict = {}
@@ -3454,8 +3498,12 @@ class TelemetryRESTAPIClient:
             result["fileCount"] = from_union([from_int, from_none], self.file_count)
         if self.id is not None:
             result["id"] = from_union([from_int, from_none], self.id)
+        if self.last_request_time is not None:
+            result["lastRequestTime"] = from_union([from_str, from_none], self.last_request_time)
         if self.message is not None:
             result["message"] = from_union([from_str, from_none], self.message)
+        if self.requests_last_minute is not None:
+            result["requestsLastMinute"] = from_union([from_int, from_none], self.requests_last_minute)
         return result
 
 
@@ -3588,8 +3636,9 @@ class ProcessingStatisticsWindow:
 @dataclass
 class ProcessingStatistics:
     """Captures processed in the last 10, 30 and 60 minutes. A capture is one trigger or
-    snapshot request, counted once: its plates are the distinct texts OCR read across its
-    exposures, its objects the classifier detections of the exposure with most of them.
+    snapshot request, counted once, also when the majority voting then doesn't send it: its
+    plates are the distinct texts OCR read across its exposures, its objects the classifier
+    detections of the exposure with most of them.
     """
     last10_minutes: Optional[ProcessingStatisticsWindow] = None
     last30_minutes: Optional[ProcessingStatisticsWindow] = None
@@ -3720,6 +3769,12 @@ class TelemetryMemory:
 @dataclass
 class TelemetryStorageDevice:
     device: Optional[str] = None
+    filesystem: Optional[str] = None
+    """SD card only (ext4...), null when not mounted and for the disk"""
+
+    is_mounted: Optional[bool] = None
+    """SD card only"""
+
     mount_point: Optional[str] = None
     total: Optional[int] = None
     """Bytes"""
@@ -3733,16 +3788,22 @@ class TelemetryStorageDevice:
     def from_dict(obj: Any) -> 'TelemetryStorageDevice':
         assert isinstance(obj, dict)
         device = from_union([from_str, from_none], obj.get("device"))
+        filesystem = from_union([from_str, from_none], obj.get("filesystem"))
+        is_mounted = from_union([from_bool, from_none], obj.get("isMounted"))
         mount_point = from_union([from_str, from_none], obj.get("mountPoint"))
         total = from_union([from_int, from_none], obj.get("total"))
         used = from_union([from_int, from_none], obj.get("used"))
         used_pct = from_union([from_float, from_none], obj.get("usedPct"))
-        return TelemetryStorageDevice(device, mount_point, total, used, used_pct)
+        return TelemetryStorageDevice(device, filesystem, is_mounted, mount_point, total, used, used_pct)
 
     def to_dict(self) -> dict:
         result: dict = {}
         if self.device is not None:
             result["device"] = from_union([from_str, from_none], self.device)
+        if self.filesystem is not None:
+            result["filesystem"] = from_union([from_str, from_none], self.filesystem)
+        if self.is_mounted is not None:
+            result["isMounted"] = from_union([from_bool, from_none], self.is_mounted)
         if self.mount_point is not None:
             result["mountPoint"] = from_union([from_str, from_none], self.mount_point)
         if self.total is not None:
@@ -3899,7 +3960,7 @@ class SystemTelemetry:
     resources: Optional[TelemetryResources] = None
     services: Optional[Dict[str, TelemetryService]] = None
     """systemd units by name (camera-daemon, webapp, records, redis, media-server), those
-    present on the model
+    present on the model. Read every 10 s at most
     """
     timestamp: Optional[str] = None
     """When it was read, ISO 8601 UTC"""

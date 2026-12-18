@@ -954,40 +954,12 @@ namespace rest_types {
     };
 
     /**
-     * Last test, or why the last scheduled one was skipped (FlashTestRun fields when it ran)
+     * Last test, or why the last one was skipped (FlashTestRun fields when it ran). Null before
+     * the first one. When the camera service restarts, the last one that ran
      */
     struct FlashTestAttempt {
-        nonstd::optional<double> delta;
-        nonstd::optional<int64_t> out;
         /**
-         * pass, weak, fail, inconclusive
-         */
-        nonstd::optional<std::string> outcome;
-        nonstd::optional<std::string> reason;
-        /**
-         * pipelineNotReady, busy, noFlashInProfile or irFilterClosed
-         */
-        nonstd::optional<std::string> skipped;
-        nonstd::optional<int64_t> time;
-    };
-
-    /**
-     * Light the output adds at one exposure, learned from its passing runs
-     */
-    struct FlashTestBaseline {
-        nonstd::optional<double> delta;
-        nonstd::optional<int64_t> gain;
-        nonstd::optional<int64_t> power;
-        nonstd::optional<int64_t> runs;
-        nonstd::optional<int64_t> shutter;
-    };
-
-    /**
-     * One test of a flash output
-     */
-    struct FlashTestRun {
-        /**
-         * Mean luma without flash
+         * Mean luma without flash, which the black level may keep over 0 in the dark
          */
         nonstd::optional<double> ambient;
         /**
@@ -1007,7 +979,7 @@ namespace rest_types {
          */
         nonstd::optional<int64_t> out;
         /**
-         * pass, weak, fail, inconclusive
+         * pass, fail, inconclusive
          */
         nonstd::optional<std::string> outcome;
         /**
@@ -1015,8 +987,68 @@ namespace rest_types {
          */
         nonstd::optional<int64_t> power;
         /**
-         * Why it was inconclusive (motion, saturated, ambient, noise, weakSignal, capture,
-         * flashNotApplied)
+         * Why it was inconclusive (motion, saturated, ambient (no flash seen, in a scene that isn't
+         * dark), noise, weakSignal (a little light, too little to pass and too much to fail),
+         * capture, flashNotApplied)
+         */
+        nonstd::optional<std::string> reason;
+        /**
+         * Shutter, in microseconds
+         */
+        nonstd::optional<int64_t> shutter;
+        /**
+         * pipelineNotReady, busy (triggers or snapshots are coming in), profileChanged (less than 5
+         * min ago), sceneNotDark, noFlashInProfile or irFilterClosed
+         */
+        nonstd::optional<std::string> skipped;
+        /**
+         * With skipped, checks that skipped a scheduled test since the last one that ran or the
+         * camera service started
+         */
+        nonstd::optional<int64_t> skipped_in_a_row;
+        nonstd::optional<int64_t> time;
+        /**
+         * Part of the image that neither moved nor saturated
+         */
+        nonstd::optional<double> usable_fraction;
+    };
+
+    /**
+     * One test of a flash output, null when there is none
+     */
+    struct FlashTestRun {
+        /**
+         * Mean luma without flash, which the black level may keep over 0 in the dark
+         */
+        nonstd::optional<double> ambient;
+        /**
+         * Luma (0-255) the flash added
+         */
+        nonstd::optional<double> delta;
+        /**
+         * Gain, in millibels
+         */
+        nonstd::optional<int64_t> gain;
+        /**
+         * Luma difference between the captures without flash
+         */
+        nonstd::optional<double> noise;
+        /**
+         * Flash output, as in the profiles
+         */
+        nonstd::optional<int64_t> out;
+        /**
+         * pass, fail, inconclusive
+         */
+        nonstd::optional<std::string> outcome;
+        /**
+         * Flash power, in percent
+         */
+        nonstd::optional<int64_t> power;
+        /**
+         * Why it was inconclusive (motion, saturated, ambient (no flash seen, in a scene that isn't
+         * dark), noise, weakSignal (a little light, too little to pass and too much to fail),
+         * capture, flashNotApplied)
          */
         nonstd::optional<std::string> reason;
         /**
@@ -1034,13 +1066,20 @@ namespace rest_types {
     };
 
     struct FlashTestOutput {
-        nonstd::optional<FlashTestBaseline> baseline;
-        nonstd::optional<double> confidence;
+        /**
+         * Whether the current profile fires it, so that tests reach it now
+         */
+        nonstd::optional<bool> in_current_profile;
         nonstd::optional<FlashTestRun> last_conclusive_run;
+        /**
+         * Unix time of the last test that passed, kept longer than the runs, null if none: an
+         * output that failed without ever lighting the scene may have nothing connected to it
+         */
+        nonstd::optional<int64_t> last_pass;
         nonstd::optional<FlashTestRun> last_run;
         nonstd::optional<int64_t> out;
         /**
-         * ok, degraded, failed, unknown
+         * failed once its last 3 conclusive tests failed, ok otherwise
          */
         nonstd::optional<std::string> status;
     };
@@ -1064,20 +1103,37 @@ namespace rest_types {
     };
 
     /**
-     * Every intervalMinutes, while no triggers come in (or after five intervals skipped in a
-     * row, as on constant trigger), the camera takes three diagnostic captures (without, with
-     * and without flash) that no client receives, and measures the light one flash output of
-     * the current profile adds. Each output's status comes from its recent conclusive runs, and
-     * its confidence (0 to 1) grows with agreeing runs and fades a day after the last one.
+     * When enabled (it is off by default), each flash output of the current profile is tested
+     * every intervalMinutes: the camera takes a few diagnostic captures, without and with
+     * flash, that no client receives, and measures the light the output adds. Only a dark scene
+     * tells a flash that fails, so a test that is due waits for one, and until no trigger or
+     * snapshot came in the last 10 s and the profile has been the same for 5 min. One that
+     * couldn't tell is tried again after 30 min. A trigger or snapshot request that comes in
+     * during a test is delayed by up to about half a second, and on the ITSCAM 600 a trigger
+     * may be lost. So the test never runs on its own on constant trigger, or while a client
+     * keeps requesting snapshots: lastAttempt.skipped tells what the test waits for, and
+     * skippedInARow for how many checks, one every 30 s. Only evidence makes a problem: an
+     * output is failed once its last 3 conclusive tests failed, and one that passes clears it.
+     * Until then it is ok, also before its first test: lastConclusiveRun is null while it was
+     * never verified. While disabled, nothing checks the flash on its own: status is ok,
+     * outputs only come from earlier runs and POST /run, and the health of /system/telemetry
+     * leaves the flash out.
      */
     struct FlashTestStatus {
-        nonstd::optional<double> confidence;
         nonstd::optional<bool> enabled;
         nonstd::optional<int64_t> interval_minutes;
         nonstd::optional<FlashTestAttempt> last_attempt;
+        /**
+         * Outputs set to flash that some profile fires. One not tested yet is ok, with a null
+         * lastRun
+         */
         nonstd::optional<std::vector<FlashTestOutput>> outputs;
         /**
-         * Worst status of the outputs tested (ok, degraded, failed, unknown)
+         * Whether the test started by POST /run hasn't ended yet
+         */
+        nonstd::optional<bool> running;
+        /**
+         * failed when any output is failed; ok otherwise, and always while the test is disabled
          */
         nonstd::optional<std::string> status;
         nonstd::optional<std::vector<FlashTestWarning>> warnings;
@@ -1096,19 +1152,19 @@ namespace rest_types {
          */
         nonstd::optional<int64_t> code;
         /**
-         * flashFailed, flashDegraded
-         */
-        nonstd::optional<double> confidence;
-        /**
          * storageFull (disk or sdCard)
          */
         nonstd::optional<std::string> device;
         /**
          * cameraServiceDown, cameraServiceUnreachable, cameraServiceInitError, pipelineNotReady,
-         * serviceDown, storageFull, memoryHigh, flashFailed, flashDegraded, itscamproDisconnected,
+         * serviceDown, storageFull, memoryHigh, flashFailed, itscamproDisconnected,
          * linceLoginFailed, restApiClientError, or a flash configuration warning
          * (noFlashConfigured, flashWithIrFilterClosed, flashOutputCannotFlash, flashOutputNotFlash,
-         * irPassWithoutFlash)
+         * irPassWithoutFlash). Flash issues and warnings only appear while the flash test is
+         * enabled; while it is disabled (the default), the flash is unchecked and health says
+         * nothing about it. flashFailed comes from 3 failed tests in a row, and is critical for an
+         * output that has lit the scene before, and a warning for one that never has, as nothing
+         * may be connected to it.
          */
         std::string id;
         /**
@@ -1178,7 +1234,16 @@ namespace rest_types {
          */
         nonstd::optional<int64_t> file_count;
         nonstd::optional<int64_t> id;
+        /**
+         * When the server last answered an HTTP request, with any status (ISO 8601, UTC), empty
+         * before the first one
+         */
+        nonstd::optional<std::string> last_request_time;
         nonstd::optional<std::string> message;
+        /**
+         * HTTP requests the server answered in the last minute, with any status, retries included
+         */
+        nonstd::optional<int64_t> requests_last_minute;
     };
 
     struct TelemetryIntegrations {
@@ -1227,8 +1292,9 @@ namespace rest_types {
 
     /**
      * Captures processed in the last 10, 30 and 60 minutes. A capture is one trigger or
-     * snapshot request, counted once: its plates are the distinct texts OCR read across its
-     * exposures, its objects the classifier detections of the exposure with most of them.
+     * snapshot request, counted once, also when the majority voting then doesn't send it: its
+     * plates are the distinct texts OCR read across its exposures, its objects the classifier
+     * detections of the exposure with most of them.
      */
     struct ProcessingStatistics {
         nonstd::optional<ProcessingStatisticsWindow> last10_minutes;
@@ -1273,6 +1339,14 @@ namespace rest_types {
 
     struct TelemetryStorageDevice {
         nonstd::optional<std::string> device;
+        /**
+         * SD card only (ext4...), null when not mounted and for the disk
+         */
+        nonstd::optional<std::string> filesystem;
+        /**
+         * SD card only
+         */
+        nonstd::optional<bool> is_mounted;
         nonstd::optional<std::string> mount_point;
         /**
          * Bytes
@@ -1357,7 +1431,7 @@ namespace rest_types {
         nonstd::optional<TelemetryResources> resources;
         /**
          * systemd units by name (camera-daemon, webapp, records, redis, media-server), those
-         * present on the model
+         * present on the model. Read every 10 s at most
          */
         nonstd::optional<std::map<std::string, TelemetryService>> services;
         /**
@@ -1665,9 +1739,6 @@ namespace rest_types {
     void from_json(json const & j, FlashTestAttempt & x);
     void to_json(json & j, FlashTestAttempt const & x);
 
-    void from_json(json const & j, FlashTestBaseline & x);
-    void to_json(json & j, FlashTestBaseline const & x);
-
     void from_json(json const & j, FlashTestRun & x);
     void to_json(json & j, FlashTestRun const & x);
 
@@ -1850,7 +1921,6 @@ namespace rest_types {
     json to_partial_json(TelemetryConnections const & x);
     json to_partial_json(TelemetryDevice const & x);
     json to_partial_json(FlashTestAttempt const & x);
-    json to_partial_json(FlashTestBaseline const & x);
     json to_partial_json(FlashTestRun const & x);
     json to_partial_json(FlashTestOutput const & x);
     json to_partial_json(FlashTestWarning const & x);
@@ -3342,39 +3412,36 @@ namespace rest_types {
     }
 
     inline void from_json(json const & j, FlashTestAttempt& x) {
+        x.ambient = get_stack_optional<double>(j, "ambient");
         x.delta = get_stack_optional<double>(j, "delta");
+        x.gain = get_stack_optional<int64_t>(j, "gain");
+        x.noise = get_stack_optional<double>(j, "noise");
         x.out = get_stack_optional<int64_t>(j, "out");
         x.outcome = get_stack_optional<std::string>(j, "outcome");
+        x.power = get_stack_optional<int64_t>(j, "power");
         x.reason = get_stack_optional<std::string>(j, "reason");
+        x.shutter = get_stack_optional<int64_t>(j, "shutter");
         x.skipped = get_stack_optional<std::string>(j, "skipped");
+        x.skipped_in_a_row = get_stack_optional<int64_t>(j, "skippedInARow");
         x.time = get_stack_optional<int64_t>(j, "time");
+        x.usable_fraction = get_stack_optional<double>(j, "usableFraction");
     }
 
     inline void to_json(json & j, FlashTestAttempt const & x) {
         j = json::object();
-        j["delta"] = x.delta;
-        j["out"] = x.out;
-        j["outcome"] = x.outcome;
-        j["reason"] = x.reason;
-        j["skipped"] = x.skipped;
-        j["time"] = x.time;
-    }
-
-    inline void from_json(json const & j, FlashTestBaseline& x) {
-        x.delta = get_stack_optional<double>(j, "delta");
-        x.gain = get_stack_optional<int64_t>(j, "gain");
-        x.power = get_stack_optional<int64_t>(j, "power");
-        x.runs = get_stack_optional<int64_t>(j, "runs");
-        x.shutter = get_stack_optional<int64_t>(j, "shutter");
-    }
-
-    inline void to_json(json & j, FlashTestBaseline const & x) {
-        j = json::object();
+        j["ambient"] = x.ambient;
         j["delta"] = x.delta;
         j["gain"] = x.gain;
+        j["noise"] = x.noise;
+        j["out"] = x.out;
+        j["outcome"] = x.outcome;
         j["power"] = x.power;
-        j["runs"] = x.runs;
+        j["reason"] = x.reason;
         j["shutter"] = x.shutter;
+        j["skipped"] = x.skipped;
+        j["skippedInARow"] = x.skipped_in_a_row;
+        j["time"] = x.time;
+        j["usableFraction"] = x.usable_fraction;
     }
 
     inline void from_json(json const & j, FlashTestRun& x) {
@@ -3407,9 +3474,9 @@ namespace rest_types {
     }
 
     inline void from_json(json const & j, FlashTestOutput& x) {
-        x.baseline = get_stack_optional<FlashTestBaseline>(j, "baseline");
-        x.confidence = get_stack_optional<double>(j, "confidence");
+        x.in_current_profile = get_stack_optional<bool>(j, "inCurrentProfile");
         x.last_conclusive_run = get_stack_optional<FlashTestRun>(j, "lastConclusiveRun");
+        x.last_pass = get_stack_optional<int64_t>(j, "lastPass");
         x.last_run = get_stack_optional<FlashTestRun>(j, "lastRun");
         x.out = get_stack_optional<int64_t>(j, "out");
         x.status = get_stack_optional<std::string>(j, "status");
@@ -3417,9 +3484,9 @@ namespace rest_types {
 
     inline void to_json(json & j, FlashTestOutput const & x) {
         j = json::object();
-        j["baseline"] = x.baseline;
-        j["confidence"] = x.confidence;
+        j["inCurrentProfile"] = x.in_current_profile;
         j["lastConclusiveRun"] = x.last_conclusive_run;
+        j["lastPass"] = x.last_pass;
         j["lastRun"] = x.last_run;
         j["out"] = x.out;
         j["status"] = x.status;
@@ -3443,22 +3510,22 @@ namespace rest_types {
     }
 
     inline void from_json(json const & j, FlashTestStatus& x) {
-        x.confidence = get_stack_optional<double>(j, "confidence");
         x.enabled = get_stack_optional<bool>(j, "enabled");
         x.interval_minutes = get_stack_optional<int64_t>(j, "intervalMinutes");
         x.last_attempt = get_stack_optional<FlashTestAttempt>(j, "lastAttempt");
         x.outputs = get_stack_optional<std::vector<FlashTestOutput>>(j, "outputs");
+        x.running = get_stack_optional<bool>(j, "running");
         x.status = get_stack_optional<std::string>(j, "status");
         x.warnings = get_stack_optional<std::vector<FlashTestWarning>>(j, "warnings");
     }
 
     inline void to_json(json & j, FlashTestStatus const & x) {
         j = json::object();
-        j["confidence"] = x.confidence;
         j["enabled"] = x.enabled;
         j["intervalMinutes"] = x.interval_minutes;
         j["lastAttempt"] = x.last_attempt;
         j["outputs"] = x.outputs;
+        j["running"] = x.running;
         j["status"] = x.status;
         j["warnings"] = x.warnings;
     }
@@ -3466,7 +3533,6 @@ namespace rest_types {
     inline void from_json(json const & j, TelemetryHealthIssue& x) {
         x.client_id = get_stack_optional<int64_t>(j, "clientId");
         x.code = get_stack_optional<int64_t>(j, "code");
-        x.confidence = get_stack_optional<double>(j, "confidence");
         x.device = get_stack_optional<std::string>(j, "device");
         x.id = j.at("id").get<std::string>();
         x.message = j.at("message").get<std::string>();
@@ -3483,7 +3549,6 @@ namespace rest_types {
         j = json::object();
         j["clientId"] = x.client_id;
         j["code"] = x.code;
-        j["confidence"] = x.confidence;
         j["device"] = x.device;
         j["id"] = x.id;
         j["message"] = x.message;
@@ -3524,7 +3589,9 @@ namespace rest_types {
         x.enabled = get_stack_optional<bool>(j, "enabled");
         x.file_count = get_stack_optional<int64_t>(j, "fileCount");
         x.id = get_stack_optional<int64_t>(j, "id");
+        x.last_request_time = get_stack_optional<std::string>(j, "lastRequestTime");
         x.message = get_stack_optional<std::string>(j, "message");
+        x.requests_last_minute = get_stack_optional<int64_t>(j, "requestsLastMinute");
     }
 
     inline void to_json(json & j, TelemetryRestApiClient const & x) {
@@ -3534,7 +3601,9 @@ namespace rest_types {
         j["enabled"] = x.enabled;
         j["fileCount"] = x.file_count;
         j["id"] = x.id;
+        j["lastRequestTime"] = x.last_request_time;
         j["message"] = x.message;
+        j["requestsLastMinute"] = x.requests_last_minute;
     }
 
     inline void from_json(json const & j, TelemetryIntegrations& x) {
@@ -3662,6 +3731,8 @@ namespace rest_types {
 
     inline void from_json(json const & j, TelemetryStorageDevice& x) {
         x.device = get_stack_optional<std::string>(j, "device");
+        x.filesystem = get_stack_optional<std::string>(j, "filesystem");
+        x.is_mounted = get_stack_optional<bool>(j, "isMounted");
         x.mount_point = get_stack_optional<std::string>(j, "mountPoint");
         x.total = get_stack_optional<int64_t>(j, "total");
         x.used = get_stack_optional<int64_t>(j, "used");
@@ -3671,6 +3742,8 @@ namespace rest_types {
     inline void to_json(json & j, TelemetryStorageDevice const & x) {
         j = json::object();
         j["device"] = x.device;
+        j["filesystem"] = x.filesystem;
+        j["isMounted"] = x.is_mounted;
         j["mountPoint"] = x.mount_point;
         j["total"] = x.total;
         j["used"] = x.used;
@@ -4738,22 +4811,19 @@ namespace rest_types {
 
     inline json to_partial_json(FlashTestAttempt const & x) {
         json j = json::object();
-        if (x.delta) j["delta"] = *x.delta;
-        if (x.out) j["out"] = *x.out;
-        if (x.outcome) j["outcome"] = *x.outcome;
-        if (x.reason) j["reason"] = *x.reason;
-        if (x.skipped) j["skipped"] = *x.skipped;
-        if (x.time) j["time"] = *x.time;
-        return j;
-    }
-
-    inline json to_partial_json(FlashTestBaseline const & x) {
-        json j = json::object();
+        if (x.ambient) j["ambient"] = *x.ambient;
         if (x.delta) j["delta"] = *x.delta;
         if (x.gain) j["gain"] = *x.gain;
+        if (x.noise) j["noise"] = *x.noise;
+        if (x.out) j["out"] = *x.out;
+        if (x.outcome) j["outcome"] = *x.outcome;
         if (x.power) j["power"] = *x.power;
-        if (x.runs) j["runs"] = *x.runs;
+        if (x.reason) j["reason"] = *x.reason;
         if (x.shutter) j["shutter"] = *x.shutter;
+        if (x.skipped) j["skipped"] = *x.skipped;
+        if (x.skipped_in_a_row) j["skippedInARow"] = *x.skipped_in_a_row;
+        if (x.time) j["time"] = *x.time;
+        if (x.usable_fraction) j["usableFraction"] = *x.usable_fraction;
         return j;
     }
 
@@ -4775,9 +4845,9 @@ namespace rest_types {
 
     inline json to_partial_json(FlashTestOutput const & x) {
         json j = json::object();
-        if (x.baseline) j["baseline"] = to_partial_json(*x.baseline);
-        if (x.confidence) j["confidence"] = *x.confidence;
+        if (x.in_current_profile) j["inCurrentProfile"] = *x.in_current_profile;
         if (x.last_conclusive_run) j["lastConclusiveRun"] = to_partial_json(*x.last_conclusive_run);
+        if (x.last_pass) j["lastPass"] = *x.last_pass;
         if (x.last_run) j["lastRun"] = to_partial_json(*x.last_run);
         if (x.out) j["out"] = *x.out;
         if (x.status) j["status"] = *x.status;
@@ -4796,7 +4866,6 @@ namespace rest_types {
 
     inline json to_partial_json(FlashTestStatus const & x) {
         json j = json::object();
-        if (x.confidence) j["confidence"] = *x.confidence;
         if (x.enabled) j["enabled"] = *x.enabled;
         if (x.interval_minutes) j["intervalMinutes"] = *x.interval_minutes;
         if (x.last_attempt) j["lastAttempt"] = to_partial_json(*x.last_attempt);
@@ -4805,6 +4874,7 @@ namespace rest_types {
             for (auto const & e : *x.outputs) arr.push_back(to_partial_json(e));
             j["outputs"] = std::move(arr);
         }
+        if (x.running) j["running"] = *x.running;
         if (x.status) j["status"] = *x.status;
         if (x.warnings) {
             json arr = json::array();
@@ -4818,7 +4888,6 @@ namespace rest_types {
         json j = json::object();
         if (x.client_id) j["clientId"] = *x.client_id;
         if (x.code) j["code"] = *x.code;
-        if (x.confidence) j["confidence"] = *x.confidence;
         if (x.device) j["device"] = *x.device;
         j["id"] = x.id;
         j["message"] = x.message;
@@ -4857,7 +4926,9 @@ namespace rest_types {
         if (x.enabled) j["enabled"] = *x.enabled;
         if (x.file_count) j["fileCount"] = *x.file_count;
         if (x.id) j["id"] = *x.id;
+        if (x.last_request_time) j["lastRequestTime"] = *x.last_request_time;
         if (x.message) j["message"] = *x.message;
+        if (x.requests_last_minute) j["requestsLastMinute"] = *x.requests_last_minute;
         return j;
     }
 
@@ -4943,6 +5014,8 @@ namespace rest_types {
     inline json to_partial_json(TelemetryStorageDevice const & x) {
         json j = json::object();
         if (x.device) j["device"] = *x.device;
+        if (x.filesystem) j["filesystem"] = *x.filesystem;
+        if (x.is_mounted) j["isMounted"] = *x.is_mounted;
         if (x.mount_point) j["mountPoint"] = *x.mount_point;
         if (x.total) j["total"] = *x.total;
         if (x.used) j["used"] = *x.used;
