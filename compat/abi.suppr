@@ -6,3 +6,14 @@
 #   # 0.10.0: RestApiClientConfig gained three fields; C++ callers rebuild
 #   [suppress_type]
 #     name = itscam::rest_types::RestApiClientConfig
+
+# 0.12.0: the system telemetry follows the camera's simplified flash test
+# (itscam600 SW6XX-2976): FlashTestBaseline and the confidence fields are gone,
+# and the flash test, storage and REST API client types gained the fields the
+# camera sends.  SystemTelemetry changed layout: C++ applications that call
+# getSystemTelemetry or startTelemetryStream must be rebuilt.
+[suppress_type]
+  name = itscam::rest_types::SystemTelemetry
+
+[suppress_type]
+  name = itscam::Result<itscam::rest_types::SystemTelemetry>

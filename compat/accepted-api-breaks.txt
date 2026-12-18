@@ -4,3 +4,41 @@
 # nodejs, csharp or java), a space, then the line exactly as
 # tools/compat/check-compat.sh printed it after "- ".  Every entry needs a
 # release note and a release that may break callers (docs/compatibility.md).
+
+# 0.12.0: the camera no longer learns a flash baseline nor reports a confidence
+# (itscam600 SW6XX-2976): an output is failed after 3 failed tests in a row,
+# and lastPass tells whether it ever worked.  Code that reads FlashTestBaseline,
+# baseline or confidence must drop it.
+python itscam.rest_types.FlashTestBaseline.delta: Optional[float] = None
+python itscam.rest_types.FlashTestBaseline.from_dict: @staticmethod def from_dict(obj: Any) -> 'FlashTestBaseline'
+python itscam.rest_types.FlashTestBaseline.gain: Optional[int] = None
+python itscam.rest_types.FlashTestBaseline.power: Optional[int] = None
+python itscam.rest_types.FlashTestBaseline.runs: Optional[int] = None
+python itscam.rest_types.FlashTestBaseline.shutter: Optional[int] = None
+python itscam.rest_types.FlashTestBaseline.to_dict: def to_dict(self) -> dict
+python itscam.rest_types.FlashTestBaseline: class FlashTestBaseline()
+python itscam.rest_types.FlashTestOutput.baseline: Optional[FlashTestBaseline] = None
+python itscam.rest_types.FlashTestOutput.confidence: Optional[float] = None
+python itscam.rest_types.FlashTestStatus.confidence: Optional[float] = None
+python itscam.rest_types.TelemetryHealthIssue.confidence: Optional[float] = None
+go type FlashTestBaseline struct
+go type FlashTestBaseline struct: Delta *float64 `json:"delta,omitempty"`
+go type FlashTestBaseline struct: Gain *int64 `json:"gain,omitempty"`
+go type FlashTestBaseline struct: Power *int64 `json:"power,omitempty"`
+go type FlashTestBaseline struct: Runs *int64 `json:"runs,omitempty"`
+go type FlashTestBaseline struct: Shutter *int64 `json:"shutter,omitempty"`
+go type FlashTestOutput struct: Baseline *FlashTestBaseline `json:"baseline,omitempty"`
+go type FlashTestOutput struct: Confidence *float64 `json:"confidence,omitempty"`
+go type FlashTestStatus struct: Confidence *float64 `json:"confidence,omitempty"`
+go type TelemetryHealthIssue struct: Confidence *float64 `json:"confidence,omitempty"`
+csharp Pumatronix.Itscam.RestTypes.FlashTestBaseline: class
+csharp Pumatronix.Itscam.RestTypes.FlashTestBaseline: ctor()
+csharp Pumatronix.Itscam.RestTypes.FlashTestBaseline: property System.Nullable<System.Double> Delta { get; set; }
+csharp Pumatronix.Itscam.RestTypes.FlashTestBaseline: property System.Nullable<System.Int64> Gain { get; set; }
+csharp Pumatronix.Itscam.RestTypes.FlashTestBaseline: property System.Nullable<System.Int64> Power { get; set; }
+csharp Pumatronix.Itscam.RestTypes.FlashTestBaseline: property System.Nullable<System.Int64> Runs { get; set; }
+csharp Pumatronix.Itscam.RestTypes.FlashTestBaseline: property System.Nullable<System.Int64> Shutter { get; set; }
+csharp Pumatronix.Itscam.RestTypes.FlashTestOutput: property Pumatronix.Itscam.RestTypes.FlashTestBaseline Baseline { get; set; }
+csharp Pumatronix.Itscam.RestTypes.FlashTestOutput: property System.Nullable<System.Double> Confidence { get; set; }
+csharp Pumatronix.Itscam.RestTypes.FlashTestStatus: property System.Nullable<System.Double> Confidence { get; set; }
+csharp Pumatronix.Itscam.RestTypes.TelemetryHealthIssue: property System.Nullable<System.Double> Confidence { get; set; }

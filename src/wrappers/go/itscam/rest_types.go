@@ -1036,7 +1036,7 @@ type SystemTelemetry struct {
 	Processing                                                                                *ProcessingStatistics           `json:"processing,omitempty"`
 	Resources                                                                                 *TelemetryResources             `json:"resources,omitempty"`
 	// systemd units by name (camera-daemon, webapp, records, redis, media-server), those                                     
-	// present on the model                                                                                                   
+	// present on the model. Read every 10 s at most                                                                          
 	Services                                                                                  map[string]TelemetryService     `json:"services,omitempty"`
 	// When it was read, ISO 8601 UTC                                                                                         
 	Timestamp                                                                                 *string                         `json:"timestamp,omitempty"`
@@ -1083,78 +1083,108 @@ type TelemetryDevice struct {
 	Model                          *string `json:"model,omitempty"`
 }
 
-// Every intervalMinutes, while no triggers come in (or after five intervals skipped in a
-// row, as on constant trigger), the camera takes three diagnostic captures (without, with
-// and without flash) that no client receives, and measures the light one flash output of
-// the current profile adds. Each output's status comes from its recent conclusive runs, and
-// its confidence (0 to 1) grows with agreeing runs and fades a day after the last one.
+// When enabled (it is off by default), each flash output of the current profile is tested
+// every intervalMinutes: the camera takes a few diagnostic captures, without and with
+// flash, that no client receives, and measures the light the output adds. Only a dark scene
+// tells a flash that fails, so a test that is due waits for one, and until no trigger or
+// snapshot came in the last 10 s and the profile has been the same for 5 min. One that
+// couldn't tell is tried again after 30 min. A trigger or snapshot request that comes in
+// during a test is delayed by up to about half a second, and on the ITSCAM 600 a trigger
+// may be lost. So the test never runs on its own on constant trigger, or while a client
+// keeps requesting snapshots: lastAttempt.skipped tells what the test waits for, and
+// skippedInARow for how many checks, one every 30 s. Only evidence makes a problem: an
+// output is failed once its last 3 conclusive tests failed, and one that passes clears it.
+// Until then it is ok, also before its first test: lastConclusiveRun is null while it was
+// never verified. While disabled, nothing checks the flash on its own: status is ok,
+// outputs only come from earlier runs and POST /run, and the health of /system/telemetry
+// leaves the flash out.
 type FlashTestStatus struct {
-	Confidence                                                           *float64           `json:"confidence,omitempty"`
-	Enabled                                                              *bool              `json:"enabled,omitempty"`
-	IntervalMinutes                                                      *int64             `json:"intervalMinutes,omitempty"`
-	LastAttempt                                                          *FlashTestAttempt  `json:"lastAttempt,omitempty"`
-	Outputs                                                              []FlashTestOutput  `json:"outputs,omitempty"`
-	// Worst status of the outputs tested (ok, degraded, failed, unknown)                   
-	Status                                                               *string            `json:"status,omitempty"`
-	Warnings                                                             []FlashTestWarning `json:"warnings,omitempty"`
+	Enabled                                                                                 *bool              `json:"enabled,omitempty"`
+	IntervalMinutes                                                                         *int64             `json:"intervalMinutes,omitempty"`
+	LastAttempt                                                                             *FlashTestAttempt  `json:"lastAttempt,omitempty"`
+	// Outputs set to flash that some profile fires. One not tested yet is ok, with a null                     
+	// lastRun                                                                                                 
+	Outputs                                                                                 []FlashTestOutput  `json:"outputs,omitempty"`
+	// Whether the test started by POST /run hasn't ended yet                                                  
+	Running                                                                                 *bool              `json:"running,omitempty"`
+	// failed when any output is failed; ok otherwise, and always while the test is disabled                   
+	Status                                                                                  *string            `json:"status,omitempty"`
+	Warnings                                                                                []FlashTestWarning `json:"warnings,omitempty"`
 }
 
-// Last test, or why the last scheduled one was skipped (FlashTestRun fields when it ran)
+// Last test, or why the last one was skipped (FlashTestRun fields when it ran). Null before
+// the first one. When the camera service restarts, the last one that ran
 type FlashTestAttempt struct {
-	Delta                                                        *float64 `json:"delta,omitempty"`
-	Out                                                          *int64   `json:"out,omitempty"`
-	// pass, weak, fail, inconclusive                                     
-	Outcome                                                      *string  `json:"outcome,omitempty"`
-	Reason                                                       *string  `json:"reason,omitempty"`
-	// pipelineNotReady, busy, noFlashInProfile or irFilterClosed         
-	Skipped                                                      *string  `json:"skipped,omitempty"`
-	Time                                                         *int64   `json:"time,omitempty"`
+	// Mean luma without flash, which the black level may keep over 0 in the dark                        
+	Ambient                                                                                     *float64 `json:"ambient,omitempty"`
+	// Luma (0-255) the flash added                                                                      
+	Delta                                                                                       *float64 `json:"delta,omitempty"`
+	// Gain, in millibels                                                                                
+	Gain                                                                                        *int64   `json:"gain,omitempty"`
+	// Luma difference between the captures without flash                                                
+	Noise                                                                                       *float64 `json:"noise,omitempty"`
+	// Flash output, as in the profiles                                                                  
+	Out                                                                                         *int64   `json:"out,omitempty"`
+	// pass, fail, inconclusive                                                                          
+	Outcome                                                                                     *string  `json:"outcome,omitempty"`
+	// Flash power, in percent                                                                           
+	Power                                                                                       *int64   `json:"power,omitempty"`
+	// Why it was inconclusive (motion, saturated, ambient (no flash seen, in a scene that isn't         
+	// dark), noise, weakSignal (a little light, too little to pass and too much to fail),               
+	// capture, flashNotApplied)                                                                         
+	Reason                                                                                      *string  `json:"reason,omitempty"`
+	// Shutter, in microseconds                                                                          
+	Shutter                                                                                     *int64   `json:"shutter,omitempty"`
+	// pipelineNotReady, busy (triggers or snapshots are coming in), profileChanged (less than 5         
+	// min ago), sceneNotDark, noFlashInProfile or irFilterClosed                                        
+	Skipped                                                                                     *string  `json:"skipped,omitempty"`
+	// With skipped, checks that skipped a scheduled test since the last one that ran or the             
+	// camera service started                                                                            
+	SkippedInARow                                                                               *int64   `json:"skippedInARow,omitempty"`
+	Time                                                                                        *int64   `json:"time,omitempty"`
+	// Part of the image that neither moved nor saturated                                                
+	UsableFraction                                                                              *float64 `json:"usableFraction,omitempty"`
 }
 
 type FlashTestOutput struct {
-	Baseline                        *FlashTestBaseline `json:"baseline,omitempty"`
-	Confidence                      *float64           `json:"confidence,omitempty"`
-	LastConclusiveRun               *FlashTestRun      `json:"lastConclusiveRun,omitempty"`
-	LastRun                         *FlashTestRun      `json:"lastRun,omitempty"`
-	Out                             *int64             `json:"out,omitempty"`
-	// ok, degraded, failed, unknown                   
-	Status                          *string            `json:"status,omitempty"`
+	// Whether the current profile fires it, so that tests reach it now                                 
+	InCurrentProfile                                                                      *bool         `json:"inCurrentProfile,omitempty"`
+	LastConclusiveRun                                                                     *FlashTestRun `json:"lastConclusiveRun,omitempty"`
+	// Unix time of the last test that passed, kept longer than the runs, null if none: an              
+	// output that failed without ever lighting the scene may have nothing connected to it              
+	LastPass                                                                              *int64        `json:"lastPass,omitempty"`
+	LastRun                                                                               *FlashTestRun `json:"lastRun,omitempty"`
+	Out                                                                                   *int64        `json:"out,omitempty"`
+	// failed once its last 3 conclusive tests failed, ok otherwise                                     
+	Status                                                                                *string       `json:"status,omitempty"`
 }
 
-// Light the output adds at one exposure, learned from its passing runs
-type FlashTestBaseline struct {
-	Delta   *float64 `json:"delta,omitempty"`
-	Gain    *int64   `json:"gain,omitempty"`
-	Power   *int64   `json:"power,omitempty"`
-	Runs    *int64   `json:"runs,omitempty"`
-	Shutter *int64   `json:"shutter,omitempty"`
-}
-
-// One test of a flash output
+// One test of a flash output, null when there is none
 type FlashTestRun struct {
-	// Mean luma without flash                                                                  
-	Ambient                                                                            *float64 `json:"ambient,omitempty"`
-	// Luma (0-255) the flash added                                                             
-	Delta                                                                              *float64 `json:"delta,omitempty"`
-	// Gain, in millibels                                                                       
-	Gain                                                                               *int64   `json:"gain,omitempty"`
-	// Luma difference between the captures without flash                                       
-	Noise                                                                              *float64 `json:"noise,omitempty"`
-	// Flash output, as in the profiles                                                         
-	Out                                                                                *int64   `json:"out,omitempty"`
-	// pass, weak, fail, inconclusive                                                           
-	Outcome                                                                            *string  `json:"outcome,omitempty"`
-	// Flash power, in percent                                                                  
-	Power                                                                              *int64   `json:"power,omitempty"`
-	// Why it was inconclusive (motion, saturated, ambient, noise, weakSignal, capture,         
-	// flashNotApplied)                                                                         
-	Reason                                                                             *string  `json:"reason,omitempty"`
-	// Shutter, in microseconds                                                                 
-	Shutter                                                                            *int64   `json:"shutter,omitempty"`
-	// Unix time, in seconds                                                                    
-	Time                                                                               *int64   `json:"time,omitempty"`
-	// Part of the image that neither moved nor saturated                                       
-	UsableFraction                                                                     *float64 `json:"usableFraction,omitempty"`
+	// Mean luma without flash, which the black level may keep over 0 in the dark                        
+	Ambient                                                                                     *float64 `json:"ambient,omitempty"`
+	// Luma (0-255) the flash added                                                                      
+	Delta                                                                                       *float64 `json:"delta,omitempty"`
+	// Gain, in millibels                                                                                
+	Gain                                                                                        *int64   `json:"gain,omitempty"`
+	// Luma difference between the captures without flash                                                
+	Noise                                                                                       *float64 `json:"noise,omitempty"`
+	// Flash output, as in the profiles                                                                  
+	Out                                                                                         *int64   `json:"out,omitempty"`
+	// pass, fail, inconclusive                                                                          
+	Outcome                                                                                     *string  `json:"outcome,omitempty"`
+	// Flash power, in percent                                                                           
+	Power                                                                                       *int64   `json:"power,omitempty"`
+	// Why it was inconclusive (motion, saturated, ambient (no flash seen, in a scene that isn't         
+	// dark), noise, weakSignal (a little light, too little to pass and too much to fail),               
+	// capture, flashNotApplied)                                                                         
+	Reason                                                                                      *string  `json:"reason,omitempty"`
+	// Shutter, in microseconds                                                                          
+	Shutter                                                                                     *int64   `json:"shutter,omitempty"`
+	// Unix time, in seconds                                                                             
+	Time                                                                                        *int64   `json:"time,omitempty"`
+	// Part of the image that neither moved nor saturated                                                
+	UsableFraction                                                                              *float64 `json:"usableFraction,omitempty"`
 }
 
 // Flash configuration that looks wrong (not a failure)
@@ -1181,15 +1211,17 @@ type TelemetryHealthIssue struct {
 	ClientID                                                                                    *int64   `json:"clientId,omitempty"`
 	// restApiClientError                                                                                
 	Code                                                                                        *int64   `json:"code,omitempty"`
-	// flashFailed, flashDegraded                                                                        
-	Confidence                                                                                  *float64 `json:"confidence,omitempty"`
 	// storageFull (disk or sdCard)                                                                      
 	Device                                                                                      *string  `json:"device,omitempty"`
 	// cameraServiceDown, cameraServiceUnreachable, cameraServiceInitError, pipelineNotReady,            
-	// serviceDown, storageFull, memoryHigh, flashFailed, flashDegraded, itscamproDisconnected,          
+	// serviceDown, storageFull, memoryHigh, flashFailed, itscamproDisconnected,                         
 	// linceLoginFailed, restApiClientError, or a flash configuration warning                            
 	// (noFlashConfigured, flashWithIrFilterClosed, flashOutputCannotFlash, flashOutputNotFlash,         
-	// irPassWithoutFlash)                                                                               
+	// irPassWithoutFlash). Flash issues and warnings only appear while the flash test is                
+	// enabled; while it is disabled (the default), the flash is unchecked and health says               
+	// nothing about it. flashFailed comes from 3 failed tests in a row, and is critical for an          
+	// output that has lit the scene before, and a warning for one that never has, as nothing            
+	// may be connected to it.                                                                           
 	ID                                                                                          string   `json:"id"`
 	// English text, for logs; use id to show it                                                         
 	Message                                                                                     string   `json:"message"`
@@ -1225,14 +1257,19 @@ type TelemetryIntegration struct {
 }
 
 type TelemetryRESTAPIClient struct {
-	// 0 when fine, 1 template error, 2 request error          
-	Code                                               *int64  `json:"code,omitempty"`
-	DiskUsage                                          *int64  `json:"diskUsage,omitempty"`
-	Enabled                                            *bool   `json:"enabled,omitempty"`
-	// Requests saved to disk, waiting to be sent again        
-	FileCount                                          *int64  `json:"fileCount,omitempty"`
-	ID                                                 *int64  `json:"id,omitempty"`
-	Message                                            *string `json:"message,omitempty"`
+	// 0 when fine, 1 template error, 2 request error                                                 
+	Code                                                                                      *int64  `json:"code,omitempty"`
+	DiskUsage                                                                                 *int64  `json:"diskUsage,omitempty"`
+	Enabled                                                                                   *bool   `json:"enabled,omitempty"`
+	// Requests saved to disk, waiting to be sent again                                               
+	FileCount                                                                                 *int64  `json:"fileCount,omitempty"`
+	ID                                                                                        *int64  `json:"id,omitempty"`
+	// When the server last answered an HTTP request, with any status (ISO 8601, UTC), empty          
+	// before the first one                                                                           
+	LastRequestTime                                                                           *string `json:"lastRequestTime,omitempty"`
+	Message                                                                                   *string `json:"message,omitempty"`
+	// HTTP requests the server answered in the last minute, with any status, retries included        
+	RequestsLastMinute                                                                        *int64  `json:"requestsLastMinute,omitempty"`
 }
 
 // Status of the wired interfaces (by name, eth1...), the wireless and the mobile network,
@@ -1244,8 +1281,9 @@ type TelemetryNetwork struct {
 }
 
 // Captures processed in the last 10, 30 and 60 minutes. A capture is one trigger or
-// snapshot request, counted once: its plates are the distinct texts OCR read across its
-// exposures, its objects the classifier detections of the exposure with most of them.
+// snapshot request, counted once, also when the majority voting then doesn't send it: its
+// plates are the distinct texts OCR read across its exposures, its objects the classifier
+// detections of the exposure with most of them.
 type ProcessingStatistics struct {
 	Last10Minutes *ProcessingStatisticsWindow `json:"last10Minutes,omitempty"`
 	Last30Minutes *ProcessingStatisticsWindow `json:"last30Minutes,omitempty"`
@@ -1313,13 +1351,17 @@ type TelemetryStorage struct {
 }
 
 type TelemetryStorageDevice struct {
-	Device                         *string  `json:"device,omitempty"`
-	MountPoint                     *string  `json:"mountPoint,omitempty"`
-	// Bytes                                
-	Total                          *int64   `json:"total,omitempty"`
-	// Bytes, null when not mounted         
-	Used                           *int64   `json:"used,omitempty"`
-	UsedPct                        *float64 `json:"usedPct,omitempty"`
+	Device                                                           *string  `json:"device,omitempty"`
+	// SD card only (ext4...), null when not mounted and for the disk         
+	Filesystem                                                       *string  `json:"filesystem,omitempty"`
+	// SD card only                                                           
+	IsMounted                                                        *bool    `json:"isMounted,omitempty"`
+	MountPoint                                                       *string  `json:"mountPoint,omitempty"`
+	// Bytes                                                                  
+	Total                                                            *int64   `json:"total,omitempty"`
+	// Bytes, null when not mounted                                           
+	Used                                                             *int64   `json:"used,omitempty"`
+	UsedPct                                                          *float64 `json:"usedPct,omitempty"`
 }
 
 type TelemetryUptime struct {
