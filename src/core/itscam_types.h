@@ -434,7 +434,11 @@ struct ExposureParams {
 };
 
 struct FlashParams {
-    int channel      = 0;   // 1–8
+    /// 1-based GPIO number, not the output number: channel N is GpioState::output[N - 1].
+    /// ITSCAM 600 and 600+: channels 1 to 4 are outputs 1 to 4.
+    /// ITSCAM 450 family: channel 1 is output 1 and channel 3 is output 2; 2 and 4 cannot flash.
+    /// Firmware v1.3.1 to v1.7.10 drives the GPIO before the one requested (channel - 1).
+    int channel      = 0;
     int powerPercent = 0;   // 0–100
 };
 
