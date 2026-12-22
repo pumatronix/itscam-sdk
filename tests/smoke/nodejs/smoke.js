@@ -87,10 +87,17 @@ async function main() {
         telemetryRest.setBaseUrl(host, port, "http");
         telemetryRest.login("admin", "1234");
         try {
-            const health = telemetryRest.getSystemTelemetry().health;
+            const telemetry = telemetryRest.getSystemTelemetry();
+            const health = telemetry.health;
             const ok = !!health && health.status === "warning" && (health.issues || []).length === 1 &&
                 health.issues[0].id === "storageFull";
             check(ok, "telemetry read", `health ${health && health.status}`);
+
+            const { outputs, lastAttempt } = telemetry.flashTest;
+            check(outputs.length === 2 && lastAttempt.skippedInARow === 7 &&
+                outputs[0].lastPass === 4102444800 && outputs[0].lastRun.delta === 87.5 &&
+                outputs[1].out === 4 && outputs[1].lastRun === null && outputs[1].lastPass === null,
+            "telemetry flash test", `${outputs.length} outputs`);
         } catch (e) {
             check(false, "telemetry read", e.message);
         }

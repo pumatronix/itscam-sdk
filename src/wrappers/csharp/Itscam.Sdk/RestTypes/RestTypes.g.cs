@@ -1983,7 +1983,7 @@ namespace Pumatronix.Itscam.RestTypes
 
         /// <summary>
         /// systemd units by name (camera-daemon, webapp, records, redis, media-server), those
-        /// present on the model
+        /// present on the model. Read every 10 s at most
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("services")]
@@ -2102,18 +2102,24 @@ namespace Pumatronix.Itscam.RestTypes
     }
 
     /// <summary>
-    /// Every intervalMinutes, while no triggers come in (or after five intervals skipped in a
-    /// row, as on constant trigger), the camera takes three diagnostic captures (without, with
-    /// and without flash) that no client receives, and measures the light one flash output of
-    /// the current profile adds. Each output's status comes from its recent conclusive runs, and
-    /// its confidence (0 to 1) grows with agreeing runs and fades a day after the last one.
+    /// When enabled (it is off by default), each flash output of the current profile is tested
+    /// every intervalMinutes: the camera takes a few diagnostic captures, without and with
+    /// flash, that no client receives, and measures the light the output adds. Only a dark scene
+    /// tells a flash that fails, so a test that is due waits for one, and until no trigger or
+    /// snapshot came in the last 10 s and the profile has been the same for 5 min. One that
+    /// couldn't tell is tried again after 30 min. A trigger or snapshot request that comes in
+    /// during a test is delayed by up to about half a second, and on the ITSCAM 600 a trigger
+    /// may be lost. So the test never runs on its own on constant trigger, or while a client
+    /// keeps requesting snapshots: lastAttempt.skipped tells what the test waits for, and
+    /// skippedInARow for how many checks, one every 30 s. Only evidence makes a problem: an
+    /// output is failed once its last 3 conclusive tests failed, and one that passes clears it.
+    /// Until then it is ok, also before its first test: lastConclusiveRun is null while it was
+    /// never verified. While disabled, nothing checks the flash on its own: status is ok,
+    /// outputs only come from earlier runs and POST /run, and the health of /system/telemetry
+    /// leaves the flash out.
     /// </summary>
     public partial class FlashTestStatus
     {
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonPropertyName("confidence")]
-        public double? Confidence { get; set; }
-
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("enabled")]
         public bool? Enabled { get; set; }
@@ -2126,12 +2132,23 @@ namespace Pumatronix.Itscam.RestTypes
         [JsonPropertyName("lastAttempt")]
         public FlashTestAttempt LastAttempt { get; set; }
 
+        /// <summary>
+        /// Outputs set to flash that some profile fires. One not tested yet is ok, with a null
+        /// lastRun
+        /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("outputs")]
         public List<FlashTestOutput> Outputs { get; set; }
 
         /// <summary>
-        /// Worst status of the outputs tested (ok, degraded, failed, unknown)
+        /// Whether the test started by POST /run hasn't ended yet
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("running")]
+        public bool? Running { get; set; }
+
+        /// <summary>
+        /// failed when any output is failed; ok otherwise, and always while the test is disabled
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("status")]
@@ -2143,104 +2160,13 @@ namespace Pumatronix.Itscam.RestTypes
     }
 
     /// <summary>
-    /// Last test, or why the last scheduled one was skipped (FlashTestRun fields when it ran)
+    /// Last test, or why the last one was skipped (FlashTestRun fields when it ran). Null before
+    /// the first one. When the camera service restarts, the last one that ran
     /// </summary>
     public partial class FlashTestAttempt
     {
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonPropertyName("delta")]
-        public double? Delta { get; set; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonPropertyName("out")]
-        public long? Out { get; set; }
-
         /// <summary>
-        /// pass, weak, fail, inconclusive
-        /// </summary>
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonPropertyName("outcome")]
-        public string Outcome { get; set; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonPropertyName("reason")]
-        public string Reason { get; set; }
-
-        /// <summary>
-        /// pipelineNotReady, busy, noFlashInProfile or irFilterClosed
-        /// </summary>
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonPropertyName("skipped")]
-        public string Skipped { get; set; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonPropertyName("time")]
-        public long? Time { get; set; }
-    }
-
-    public partial class FlashTestOutput
-    {
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonPropertyName("baseline")]
-        public FlashTestBaseline Baseline { get; set; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonPropertyName("confidence")]
-        public double? Confidence { get; set; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonPropertyName("lastConclusiveRun")]
-        public FlashTestRun LastConclusiveRun { get; set; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonPropertyName("lastRun")]
-        public FlashTestRun LastRun { get; set; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonPropertyName("out")]
-        public long? Out { get; set; }
-
-        /// <summary>
-        /// ok, degraded, failed, unknown
-        /// </summary>
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonPropertyName("status")]
-        public string Status { get; set; }
-    }
-
-    /// <summary>
-    /// Light the output adds at one exposure, learned from its passing runs
-    /// </summary>
-    public partial class FlashTestBaseline
-    {
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonPropertyName("delta")]
-        public double? Delta { get; set; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonPropertyName("gain")]
-        public long? Gain { get; set; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonPropertyName("power")]
-        public long? Power { get; set; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonPropertyName("runs")]
-        public long? Runs { get; set; }
-
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonPropertyName("shutter")]
-        public long? Shutter { get; set; }
-    }
-
-    /// <summary>
-    /// One test of a flash output
-    /// </summary>
-    public partial class FlashTestRun
-    {
-        /// <summary>
-        /// Mean luma without flash
+        /// Mean luma without flash, which the black level may keep over 0 in the dark
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("ambient")]
@@ -2275,7 +2201,7 @@ namespace Pumatronix.Itscam.RestTypes
         public long? Out { get; set; }
 
         /// <summary>
-        /// pass, weak, fail, inconclusive
+        /// pass, fail, inconclusive
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("outcome")]
@@ -2289,8 +2215,144 @@ namespace Pumatronix.Itscam.RestTypes
         public long? Power { get; set; }
 
         /// <summary>
-        /// Why it was inconclusive (motion, saturated, ambient, noise, weakSignal, capture,
-        /// flashNotApplied)
+        /// Why it was inconclusive (motion, saturated, ambient (no flash seen, in a scene that isn't
+        /// dark), noise, weakSignal (a little light, too little to pass and too much to fail),
+        /// capture, flashNotApplied)
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("reason")]
+        public string Reason { get; set; }
+
+        /// <summary>
+        /// Shutter, in microseconds
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("shutter")]
+        public long? Shutter { get; set; }
+
+        /// <summary>
+        /// pipelineNotReady, busy (triggers or snapshots are coming in), profileChanged (less than 5
+        /// min ago), sceneNotDark, noFlashInProfile or irFilterClosed
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("skipped")]
+        public string Skipped { get; set; }
+
+        /// <summary>
+        /// With skipped, checks that skipped a scheduled test since the last one that ran or the
+        /// camera service started
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("skippedInARow")]
+        public long? SkippedInARow { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("time")]
+        public long? Time { get; set; }
+
+        /// <summary>
+        /// Part of the image that neither moved nor saturated
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("usableFraction")]
+        public double? UsableFraction { get; set; }
+    }
+
+    public partial class FlashTestOutput
+    {
+        /// <summary>
+        /// Whether the current profile fires it, so that tests reach it now
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("inCurrentProfile")]
+        public bool? InCurrentProfile { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("lastConclusiveRun")]
+        public FlashTestRun LastConclusiveRun { get; set; }
+
+        /// <summary>
+        /// Unix time of the last test that passed, kept longer than the runs, null if none: an
+        /// output that failed without ever lighting the scene may have nothing connected to it
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("lastPass")]
+        public long? LastPass { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("lastRun")]
+        public FlashTestRun LastRun { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("out")]
+        public long? Out { get; set; }
+
+        /// <summary>
+        /// failed once its last 3 conclusive tests failed, ok otherwise
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("status")]
+        public string Status { get; set; }
+    }
+
+    /// <summary>
+    /// One test of a flash output, null when there is none
+    /// </summary>
+    public partial class FlashTestRun
+    {
+        /// <summary>
+        /// Mean luma without flash, which the black level may keep over 0 in the dark
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("ambient")]
+        public double? Ambient { get; set; }
+
+        /// <summary>
+        /// Luma (0-255) the flash added
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("delta")]
+        public double? Delta { get; set; }
+
+        /// <summary>
+        /// Gain, in millibels
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("gain")]
+        public long? Gain { get; set; }
+
+        /// <summary>
+        /// Luma difference between the captures without flash
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("noise")]
+        public double? Noise { get; set; }
+
+        /// <summary>
+        /// Flash output, as in the profiles
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("out")]
+        public long? Out { get; set; }
+
+        /// <summary>
+        /// pass, fail, inconclusive
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("outcome")]
+        public string Outcome { get; set; }
+
+        /// <summary>
+        /// Flash power, in percent
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("power")]
+        public long? Power { get; set; }
+
+        /// <summary>
+        /// Why it was inconclusive (motion, saturated, ambient (no flash seen, in a scene that isn't
+        /// dark), noise, weakSignal (a little light, too little to pass and too much to fail),
+        /// capture, flashNotApplied)
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("reason")]
@@ -2385,13 +2447,6 @@ namespace Pumatronix.Itscam.RestTypes
         public long? Code { get; set; }
 
         /// <summary>
-        /// flashFailed, flashDegraded
-        /// </summary>
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonPropertyName("confidence")]
-        public double? Confidence { get; set; }
-
-        /// <summary>
         /// storageFull (disk or sdCard)
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -2400,10 +2455,14 @@ namespace Pumatronix.Itscam.RestTypes
 
         /// <summary>
         /// cameraServiceDown, cameraServiceUnreachable, cameraServiceInitError, pipelineNotReady,
-        /// serviceDown, storageFull, memoryHigh, flashFailed, flashDegraded, itscamproDisconnected,
+        /// serviceDown, storageFull, memoryHigh, flashFailed, itscamproDisconnected,
         /// linceLoginFailed, restApiClientError, or a flash configuration warning
         /// (noFlashConfigured, flashWithIrFilterClosed, flashOutputCannotFlash, flashOutputNotFlash,
-        /// irPassWithoutFlash)
+        /// irPassWithoutFlash). Flash issues and warnings only appear while the flash test is
+        /// enabled; while it is disabled (the default), the flash is unchecked and health says
+        /// nothing about it. flashFailed comes from 3 failed tests in a row, and is critical for an
+        /// output that has lit the scene before, and a warning for one that never has, as nothing
+        /// may be connected to it.
         /// </summary>
         [JsonPropertyName("id")]
         public string Id { get; set; }
@@ -2525,9 +2584,24 @@ namespace Pumatronix.Itscam.RestTypes
         [JsonPropertyName("id")]
         public long? Id { get; set; }
 
+        /// <summary>
+        /// When the server last answered an HTTP request, with any status (ISO 8601, UTC), empty
+        /// before the first one
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("lastRequestTime")]
+        public string LastRequestTime { get; set; }
+
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("message")]
         public string Message { get; set; }
+
+        /// <summary>
+        /// HTTP requests the server answered in the last minute, with any status, retries included
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("requestsLastMinute")]
+        public long? RequestsLastMinute { get; set; }
     }
 
     /// <summary>
@@ -2551,8 +2625,9 @@ namespace Pumatronix.Itscam.RestTypes
 
     /// <summary>
     /// Captures processed in the last 10, 30 and 60 minutes. A capture is one trigger or
-    /// snapshot request, counted once: its plates are the distinct texts OCR read across its
-    /// exposures, its objects the classifier detections of the exposure with most of them.
+    /// snapshot request, counted once, also when the majority voting then doesn't send it: its
+    /// plates are the distinct texts OCR read across its exposures, its objects the classifier
+    /// detections of the exposure with most of them.
     /// </summary>
     public partial class ProcessingStatistics
     {
@@ -2733,6 +2808,20 @@ namespace Pumatronix.Itscam.RestTypes
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("device")]
         public string Device { get; set; }
+
+        /// <summary>
+        /// SD card only (ext4...), null when not mounted and for the disk
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("filesystem")]
+        public string Filesystem { get; set; }
+
+        /// <summary>
+        /// SD card only
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("isMounted")]
+        public bool? IsMounted { get; set; }
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("mountPoint")]

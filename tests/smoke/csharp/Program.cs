@@ -102,10 +102,17 @@ internal static class Program
             await rest.LoginAsync("admin", "1234");
             try
             {
-                var health = (await rest.GetSystemTelemetryAsync()).Health;
+                var telemetry = await rest.GetSystemTelemetryAsync();
+                var health = telemetry.Health;
                 var ok = health != null && health.Status == "warning" && health.Issues != null &&
                          health.Issues.Count == 1 && health.Issues[0].Id == "storageFull";
                 Check(ok, "telemetry read", $"health {health?.Status}");
+
+                var outputs = telemetry.FlashTest?.Outputs;
+                ok = outputs != null && outputs.Count == 2 && telemetry.FlashTest.LastAttempt?.SkippedInARow == 7 &&
+                     outputs[0].LastPass == 4102444800 && outputs[0].LastRun?.Delta == 87.5 &&
+                     outputs[1].Out == 4 && outputs[1].LastRun == null && outputs[1].LastPass == null;
+                Check(ok, "telemetry flash test", $"{outputs?.Count} outputs");
             }
             catch (ItscamException e) { Check(false, "telemetry read", e.Message); }
 

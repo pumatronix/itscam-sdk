@@ -107,6 +107,18 @@ int main() {
                             (*health->issues)[0].id == "storageFull";
             check(ok, "telemetry read",
                   health && health->status ? "health " + *health->status : "no health");
+
+            const auto& flash = telemetry.value().flash_test;
+            bool flashOk = flash && flash->last_attempt && flash->outputs && flash->outputs->size() == 2;
+            if (flashOk) {
+                const auto& tested = (*flash->outputs)[0];
+                const auto& untested = (*flash->outputs)[1];
+                flashOk = flash->last_attempt->skipped_in_a_row == int64_t{7} &&
+                          tested.last_pass == int64_t{4102444800} && tested.last_run &&
+                          tested.last_run->delta == 87.5 && untested.out == int64_t{4} &&
+                          !untested.last_run && !untested.last_pass;
+            }
+            check(flashOk, "telemetry flash test", "");
         }
 
         // The stand-in pushes every 200 ms

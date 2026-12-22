@@ -88,10 +88,18 @@ def main():
         rest.set_base_url(host, port, "http")
         rest.login("admin", "1234")
         try:
-            health = rest.get_system_telemetry().health
+            telemetry = rest.get_system_telemetry()
+            health = telemetry.health
             ok = (health is not None and health.status == "warning" and
                   len(health.issues or []) == 1 and health.issues[0].id == "storageFull")
             check(ok, "telemetry read", "health %s" % (health.status if health else None))
+
+            flash = telemetry.flash_test
+            outputs = (flash.outputs or []) if flash else []
+            ok = (len(outputs) == 2 and flash.last_attempt.skipped_in_a_row == 7 and
+                  outputs[0].last_pass == 4102444800 and outputs[0].last_run.delta == 87.5 and
+                  outputs[1].out == 4 and outputs[1].last_run is None and outputs[1].last_pass is None)
+            check(ok, "telemetry flash test", "%d outputs" % len(outputs))
         except ItscamError as e:
             check(False, "telemetry read", str(e))
 
