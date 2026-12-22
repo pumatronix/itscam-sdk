@@ -134,6 +134,18 @@ func main() {
 				status = "health " + *h.Status
 			}
 			check(ok, "telemetry read", status)
+
+			f := telemetry.FlashTest
+			ok = f != nil && len(f.Outputs) == 2 && f.LastAttempt != nil &&
+				f.LastAttempt.SkippedInARow != nil && *f.LastAttempt.SkippedInARow == 7
+			if ok {
+				tested, untested := f.Outputs[0], f.Outputs[1]
+				ok = tested.LastPass != nil && *tested.LastPass == 4102444800 &&
+					tested.LastRun != nil && tested.LastRun.Delta != nil && *tested.LastRun.Delta == 87.5 &&
+					untested.Out != nil && *untested.Out == 4 &&
+					untested.LastRun == nil && untested.LastPass == nil
+			}
+			check(ok, "telemetry flash test", "")
 		}
 
 		// The stand-in pushes every 200 ms

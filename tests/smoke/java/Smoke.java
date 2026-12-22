@@ -116,6 +116,9 @@ public final class Smoke {
                 check("warning".equals(telemetry.getHealthStatus())
                                 && String.valueOf(telemetry.get("health")).contains("storageFull"),
                         "telemetry read", "health " + telemetry.getHealthStatus());
+                String flashTest = String.valueOf(telemetry.get("flashTest"));
+                check(flashTest.contains("\"lastPass\":4102444800") && flashTest.contains("\"skippedInARow\":7"),
+                        "telemetry flash test", "");
             } catch (ItscamException e) {
                 check(false, "telemetry read", e.getMessage());
             }

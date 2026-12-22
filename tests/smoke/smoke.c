@@ -109,6 +109,9 @@ int main(void) {
             check(strstr(json, "\"status\":\"warning\"") != NULL &&
                       strstr(json, "\"id\":\"storageFull\"") != NULL,
                   "telemetry read", "");
+            check(strstr(json, "\"lastPass\":4102444800") != NULL &&
+                      strstr(json, "\"skippedInARow\":7") != NULL,
+                  "telemetry flash test", "");
             ITSCAM_String_destroy(out);
         }
 

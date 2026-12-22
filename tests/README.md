@@ -19,7 +19,7 @@ Every smoke test checks the same things, and a new SDK feature adds its check to
 4. a REST 404 maps to the language's "invalid parameter" error;
 5. a CGI snapshot, and the plate `ABC1D23` in its JPEG comment;
 6. the binary client fails fast on a closed port and cleans up;
-7. the system telemetry: health `warning` with one issue, `storageFull`;
+7. the system telemetry: health `warning` with one issue, `storageFull`; and its flash test: one output with a `lastPass` past 32 bits, one never tested, whose results are null;
 8. the telemetry stream delivers documents, and stops;
 9. HTTPS to the stand-in's IP address is refused: nobody trusts its certificate;
 10. HTTPS works once that certificate is the configured CA (C++ also streams the telemetry over TLS).

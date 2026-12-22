@@ -30,6 +30,24 @@ const http = require("http");
 const https = require("https");
 const path = require("path");
 
+// One output that a test verified, and one never tested, whose results are null.
+// lastPass is in 2100: past 32 bits, so a type that truncates it fails.
+const FLASH_RUN = {
+    time: 4102444800, out: 2, power: 40, shutter: 500, gain: 1200, outcome: "pass",
+    delta: 87.5, noise: 0.5, ambient: 9.25, usableFraction: 1,
+};
+const FLASH_TEST = {
+    enabled: true, intervalMinutes: 180, running: false, status: "ok",
+    outputs: [
+        { out: 2, inCurrentProfile: true, status: "ok",
+          lastRun: FLASH_RUN, lastConclusiveRun: FLASH_RUN, lastPass: FLASH_RUN.time },
+        { out: 4, inCurrentProfile: false, status: "ok",
+          lastRun: null, lastConclusiveRun: null, lastPass: null },
+    ],
+    lastAttempt: { time: 4102448400, skipped: "busy", skippedInARow: 7 },
+    warnings: [],
+};
+
 // What the smoke tests expect, in every language
 const FIXTURES = {
     username: "admin",
@@ -51,7 +69,7 @@ const FIXTURES = {
         camera: { reachable: true, pipelineReady: true, profile: { id: 3, name: "Câmera São João" } },
         services: {},
         processing: null,
-        flashTest: null,
+        flashTest: FLASH_TEST,
     }),
 };
 const PUSH_MS = Number(process.env.PUSH_MS || 200);
