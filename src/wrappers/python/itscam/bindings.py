@@ -7,7 +7,7 @@ This module should not be used directly; use the high-level wrappers instead.
 
 import ctypes
 from ctypes import (
-    c_int, c_uint16, c_uint32, c_uint64, c_int32, c_int64,
+    c_int, c_uint16, c_uint32, c_uint64, c_int32, c_int64, c_float,
     c_size_t, c_char_p, c_void_p, c_ubyte,
     Structure, POINTER, CFUNCTYPE, byref, cast
 )
@@ -115,13 +115,15 @@ class ITSCAM_Timestamp(Structure):
 class ITSCAM_FrameInfo(Structure):
     """C struct for frame info."""
     _fields_ = [
-        ("requestId", c_uint32),
-        ("scenario", c_int32),
+        ("requestId", c_uint64),
+        ("frameCount", c_uint64),
         ("multiExpIndex", c_int32),
         ("multiExpLength", c_int32),
-        ("timestampUs", c_uint64),
+        ("shutter", c_int32),
+        ("gain", c_float),
         ("width", c_uint32),
         ("height", c_uint32),
+        ("timestamp", ITSCAM_Timestamp),
     ]
 
 

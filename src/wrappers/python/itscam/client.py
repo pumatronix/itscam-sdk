@@ -6,6 +6,7 @@ High-level Pythonic wrapper for the ITSCAM camera client.
 
 from ctypes import byref, c_uint32, c_size_t, POINTER, c_ubyte, cast, c_char_p
 from typing import Optional, List, Callable, Any
+from datetime import datetime, timedelta, timezone
 import threading
 import weakref
 
@@ -22,6 +23,16 @@ from .types import (
 
 def _decode(text) -> str:
     return text.decode("utf-8") if text else ""
+
+
+def _timestamp_us(ts) -> int:
+    """Microseconds since the Unix epoch, 0 if the camera sent no valid date."""
+    try:
+        moment = datetime(ts.year, ts.month, ts.day, ts.hour, ts.minute, ts.second,
+                          ts.millisecond * 1000, timezone(timedelta(seconds=ts.timezone_offset)))
+    except ValueError:
+        return 0
+    return (moment - datetime(1970, 1, 1, tzinfo=timezone.utc)) // timedelta(microseconds=1)
 
 
 class ItscamClient:
@@ -605,10 +616,9 @@ class ItscamClient:
         
         info = FrameInfo(
             request_id=native_info.requestId,
-            scenario=native_info.scenario,
             multi_exp_index=native_info.multiExpIndex,
             multi_exp_length=native_info.multiExpLength,
-            timestamp_us=native_info.timestampUs,
+            timestamp_us=_timestamp_us(native_info.timestamp),
             width=native_info.width,
             height=native_info.height,
             plates=plates

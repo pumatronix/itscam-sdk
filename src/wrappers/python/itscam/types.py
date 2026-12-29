@@ -134,7 +134,7 @@ class Timestamp:
 class FrameInfo:
     """Metadata about a captured frame."""
     request_id: int = 0
-    scenario: int = -1
+    scenario: int = -1  # not reported by the camera: always -1
     multi_exp_index: int = 0
     multi_exp_length: int = 1
     timestamp_us: int = 0
