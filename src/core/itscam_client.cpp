@@ -1097,6 +1097,9 @@ struct ItscamClient::Impl {
     // ---- Imgpkg tracking for unified image callbacks ----
     std::atomic<bool> imgpkgActive{false}; // updated whenever setJpegConfig is called
 
+    // ---- setReceiveAllSnapshots(), sent with every subscription ----
+    std::atomic<bool> receiveAllSnapshots{false};
+
     // ---- Auto-reconnect ----
     AutoReconnectConfig reconnectCfg;
     bool hadSuccessfulSession = false;  // true once a session has been established
@@ -2196,6 +2199,7 @@ struct ItscamClient::Impl {
         j["pipeline"]       = ev.pipeline;
         j["trigger"]        = ev.triggerMetadata;
         j["snapshot"]       = ev.snapshotMetadata;
+        j["snapshotall"]    = receiveAllSnapshots.load();
         j["preview"]        = ev.previewMetadata;
         j["gpio"]           = ev.gpio;
 
@@ -2772,6 +2776,10 @@ Result<EventSubscription> ItscamClient::subscribe(
             }
             return err;
         }
+        if (mImpl->receiveAllSnapshots && !Impl::jsonBool(r.value(), "snapshotall")) {
+            mImpl->log(LogLevel::Error,
+                       "This firmware ignored the request for other clients' snapshots (v1.7.10 doesn't send them)");
+        }
         return mImpl->parseSubscriptionResponse(r.value());
     } catch (const std::exception& ex) {
         return Error{Error::Unknown, std::string("subscribe exception: ") + ex.what()};
@@ -2821,6 +2829,10 @@ Result<EventSubscription> ItscamClient::subscribeCaptures(
         return err;
     }
     return subResult;
+}
+
+void ItscamClient::setReceiveAllSnapshots(bool enabled) {
+    mImpl->receiveAllSnapshots = enabled;
 }
 
 // ---- Image configuration --------------------------------------------------

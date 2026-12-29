@@ -71,6 +71,15 @@ public:
         const CaptureSubscriptionConfig& config = CaptureSubscriptionConfig(),
         uint32_t timeoutMs = 10000);
 
+    /// Whether the snapshot events also bring the snapshots other binary
+    /// clients request (default: false, only this client's own and those
+    /// requested over HTTP or other protocols). Call it before subscribe() or
+    /// subscribeCaptures(): it takes effect with the next subscription, and is
+    /// restored on reconnect. For applications that record everything the
+    /// camera captures. Needs firmware v1.7.11: v1.7.10 ignores it, and older
+    /// ones always send every client's snapshots.
+    void setReceiveAllSnapshots(bool enabled);
+
     //=========================================================================
     // Capture
     //=========================================================================

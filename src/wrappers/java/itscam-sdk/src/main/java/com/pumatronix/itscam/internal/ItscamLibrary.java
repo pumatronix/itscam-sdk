@@ -230,6 +230,7 @@ public interface ItscamLibrary extends Library {
     int ITSCAM_Client_subscribeCaptures(
             Pointer client, ITSCAMCaptureSubscriptionConfig config,
             int timeoutMs);
+    int ITSCAM_Client_setReceiveAllSnapshots(Pointer client, int enabled);
 
     int ITSCAM_Client_captureSnapshot(Pointer client,
                                       ITSCAMSnapshotRequest request,

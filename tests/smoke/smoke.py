@@ -10,6 +10,7 @@ ITSCAM_SDK_LIBRARY or LD_LIBRARY_PATH.
 """
 
 import os
+import queue
 import sys
 import threading
 
@@ -147,6 +148,24 @@ def main():
         check(False, "binary connect to a closed port fails", "connected")
     except ItscamError as e:
         check(True, "binary connect to a closed port fails", str(e))
+    finally:
+        client.close()
+
+    # The stand-in answers each subscription with one snapshot: 1, or 2
+    # (another client's) when the subscription asks for all of them
+    binary_port = int(os.environ.get("ITSCAM_TEST_BINARY_PORT") or "18060")
+    snapshots = queue.Queue()
+    client = ItscamClient()
+    try:
+        client.on_snapshot_image(lambda r: snapshots.put((r.info.request_id, r.info.multi_exp_length)))
+        client.connect(host, binary_port, 10000)
+        client.subscribe_captures()
+        check(snapshots.get(timeout=5) == (1, 1), "snapshot subscription")
+        client.set_receive_all_snapshots(True)
+        client.subscribe_captures()
+        check(snapshots.get(timeout=5) == (2, 1), "other clients' snapshots")
+    except (ItscamError, queue.Empty) as e:
+        check(False, "snapshot subscription", repr(e))
     finally:
         client.close()
 

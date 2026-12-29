@@ -159,6 +159,29 @@ int main() {
               connected ? "connected" : connected.error().message);
     }
 
+    {
+        // The stand-in answers each subscription with one snapshot: 1, or 2
+        // (another client's) when the subscription asks for all of them
+        const uint16_t binaryPort = static_cast<uint16_t>(
+            std::atoi(env("ITSCAM_TEST_BINARY_PORT", "18060").c_str()));
+        ItscamClient client;
+        std::atomic<uint64_t> received{0};
+        client.onSnapshotImage(
+            [&received](const CaptureResult& r) { received = r.info.requestId; });
+        auto connected = client.connect(host, binaryPort, 10000);
+        check(static_cast<bool>(connected), "binary connect",
+              connected ? "" : connected.error().message);
+        for (uint64_t expected = 1; connected && expected <= 2; ++expected) {
+            if (expected == 2) client.setReceiveAllSnapshots(true);
+            auto subscribed = client.subscribeCaptures();
+            for (int i = 0; i < 100 && received != expected; ++i) os::sleepForMs(50);
+            check(subscribed && received == expected,
+                  expected == 1 ? "snapshot subscription" : "other clients' snapshots",
+                  subscribed ? "request " + std::to_string(received.load())
+                             : subscribed.error().message);
+        }
+    }
+
     std::printf("%s\n", failures ? "C++ smoke: FAILED" : "C++ smoke: OK");
     return failures ? 1 : 0;
 }

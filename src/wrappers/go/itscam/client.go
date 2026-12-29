@@ -314,6 +314,25 @@ func (c *Client) SubscribeCaptures(config CaptureSubscriptionConfig, timeout tim
 	return errorFromCode(int(result))
 }
 
+// SetReceiveAllSnapshots makes the snapshot events also bring the snapshots
+// other binary clients request (off by default). Call it before subscribing: it
+// takes effect with the next subscription, and is restored on reconnect. Needs
+// firmware v1.7.11: v1.7.10 ignores it, and older ones always send every
+// client's snapshots.
+func (c *Client) SetReceiveAllSnapshots(enabled bool) error {
+	h := c.begin()
+	if h == nil {
+		return errClosed
+	}
+	defer c.end()
+
+	cEnabled := C.int(0)
+	if enabled {
+		cEnabled = 1
+	}
+	return errorFromCode(int(C.ITSCAM_Client_setReceiveAllSnapshots(h, cEnabled)))
+}
+
 // GetActiveProfile returns the active profile ID.
 func (c *Client) GetActiveProfile(timeout time.Duration) (uint32, error) {
 	h := c.begin()

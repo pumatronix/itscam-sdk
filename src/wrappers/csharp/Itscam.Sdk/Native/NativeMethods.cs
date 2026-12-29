@@ -93,6 +93,12 @@ namespace Pumatronix.Itscam.Native
             ref NativeCaptureSubscriptionConfig config,
             uint timeoutMs);
 
+        [DllImport(Lib, EntryPoint = "ITSCAM_Client_setReceiveAllSnapshots",
+                   CallingConvention = CallingConvention.Cdecl)]
+        internal static extern NativeErrorCode ItscamClient_setReceiveAllSnapshots(
+            IntPtr client,
+            int enabled);
+
         [DllImport(Lib, EntryPoint = "ITSCAM_Client_captureSnapshot",
                    CallingConvention = CallingConvention.Cdecl)]
         internal static extern NativeErrorCode ItscamClient_captureSnapshot(

@@ -179,6 +179,31 @@ func main() {
 		client.Close()
 	}
 
+	// The stand-in answers each subscription with one snapshot: 1, or 2
+	// (another client's) when the subscription asks for all of them
+	if client, err := itscam.NewClient(); err == nil {
+		binaryPort, _ := strconv.Atoi(env("ITSCAM_TEST_BINARY_PORT", "18060"))
+		var received uint64
+		client.SetSnapshotCallback(func(r *itscam.CaptureResult) { atomic.StoreUint64(&received, r.FrameInfo.RequestID) })
+		err := client.Connect(host, uint16(binaryPort), 10*time.Second)
+		check(err == nil, "binary connect", errText(err))
+		for expected := uint64(1); err == nil && expected <= 2; expected++ {
+			name := "snapshot subscription"
+			if expected == 2 {
+				name = "other clients' snapshots"
+				err = client.SetReceiveAllSnapshots(true)
+			}
+			if err == nil {
+				err = client.SubscribeCaptures(itscam.DefaultCaptureSubscriptionConfig(), 10*time.Second)
+			}
+			for i := 0; i < 100 && atomic.LoadUint64(&received) != expected; i++ {
+				time.Sleep(50 * time.Millisecond)
+			}
+			check(err == nil && atomic.LoadUint64(&received) == expected, name, errText(err))
+		}
+		client.Close()
+	}
+
 	if failures > 0 {
 		fmt.Println("Go smoke: FAILED")
 		os.Exit(1)

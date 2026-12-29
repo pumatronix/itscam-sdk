@@ -228,6 +228,8 @@ const fns = {
         'int ITSCAM_Client_subscribeCaptures(void *client, '
         + 'ITSCAM_CaptureSubscriptionConfig * config, '
         + 'uint32 timeoutMs)'),
+    Client_setReceiveAllSnapshots: lib.func(
+        'int ITSCAM_Client_setReceiveAllSnapshots(void *client, int enabled)'),
     Client_captureSnapshot: lib.func(
         'int ITSCAM_Client_captureSnapshot(void *client, '
         + 'ITSCAM_SnapshotRequest * request, '

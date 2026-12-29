@@ -145,6 +145,28 @@ async function main() {
         client.close();
     }
 
+    // The stand-in answers each subscription with one snapshot: 1, or 2
+    // (another client's) when the subscription asks for all of them
+    const subscriber = new itscam.ItscamClient();
+    try {
+        let received = 0;
+        subscriber.onSnapshotImage((r) => { received = r.info.requestId; });
+        await subscriber.connectAsync(host, Number(process.env.ITSCAM_TEST_BINARY_PORT || 18060), 10000);
+        for (const expected of [1, 2]) {
+            if (expected === 2) subscriber.setReceiveAllSnapshots(true);
+            await subscriber.subscribeCapturesAsync();
+            for (let i = 0; i < 100 && received !== expected; i++) {
+                await new Promise((resolve) => setTimeout(resolve, 50));
+            }
+            check(received === expected,
+                expected === 1 ? "snapshot subscription" : "other clients' snapshots", `request ${received}`);
+        }
+    } catch (e) {
+        check(false, "snapshot subscription", e.message);
+    } finally {
+        subscriber.close();
+    }
+
     console.log(failures ? "Node.js smoke: FAILED" : "Node.js smoke: OK");
     return failures ? 1 : 0;
 }

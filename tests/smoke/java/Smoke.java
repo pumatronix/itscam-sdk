@@ -10,6 +10,7 @@
  *  -Ditscam.sdk.library=<path to libitscam_sdk.so>.
  */
 
+import com.pumatronix.itscam.CaptureResult;
 import com.pumatronix.itscam.CgiImage;
 import com.pumatronix.itscam.ErrorCode;
 import com.pumatronix.itscam.ItscamCgiClient;
@@ -27,6 +28,7 @@ import com.pumatronix.itscam.resttypes.SystemTelemetry;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 public final class Smoke {
     private static int failures;
@@ -174,6 +176,30 @@ public final class Smoke {
             check(true, "binary connect to a closed port fails", e.getMessage());
         } finally {
             client.close();
+        }
+
+        // The stand-in answers each subscription with one snapshot: 1, or 2
+        // (another client's) when the subscription asks for all of them
+        ItscamClient subscriber = new ItscamClient();
+        try {
+            final AtomicLong received = new AtomicLong();
+            subscriber.onSnapshotImage(new ItscamConsumer<CaptureResult>() {
+                @Override
+                public void accept(CaptureResult r) { received.set(r.info().requestId()); }
+            });
+            subscriber.connect(host, Integer.parseInt(env("ITSCAM_TEST_BINARY_PORT", "18060")), 10000);
+            for (int request = 1; request <= 2; request++) {
+                if (request == 2) subscriber.setReceiveAllSnapshots(true);
+                subscriber.subscribeCaptures(10000);
+                for (int i = 0; i < 100 && received.get() != request; i++) Thread.sleep(50);
+                check(received.get() == request,
+                        request == 1 ? "snapshot subscription" : "other clients' snapshots",
+                        "request " + received.get());
+            }
+        } catch (ItscamException e) {
+            check(false, "snapshot subscription", e.getMessage());
+        } finally {
+            subscriber.close();
         }
 
         System.out.println(failures > 0 ? "Java smoke: FAILED" : "Java smoke: OK");

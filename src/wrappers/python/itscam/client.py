@@ -6,6 +6,7 @@ High-level Pythonic wrapper for the ITSCAM camera client.
 
 from ctypes import byref, c_uint32, c_size_t, POINTER, c_ubyte, cast, c_char_p
 from typing import Optional, List, Callable, Any
+from datetime import datetime, timedelta, timezone
 import threading
 import weakref
 
@@ -22,6 +23,16 @@ from .types import (
 
 def _decode(text) -> str:
     return text.decode("utf-8") if text else ""
+
+
+def _timestamp_us(ts) -> int:
+    """Microseconds since the Unix epoch, 0 if the camera sent no valid date."""
+    try:
+        moment = datetime(ts.year, ts.month, ts.day, ts.hour, ts.minute, ts.second,
+                          ts.millisecond * 1000, timezone(timedelta(seconds=ts.timezone_offset)))
+    except ValueError:
+        return 0
+    return (moment - datetime(1970, 1, 1, tzinfo=timezone.utc)) // timedelta(microseconds=1)
 
 
 class ItscamClient:
@@ -251,6 +262,24 @@ class ItscamClient:
             result = self._lib.ITSCAM_Client_subscribeCaptures(
                 h, byref(c_config), timeout_ms
             )
+
+            if result != ErrorCode.OK:
+                error_msg = self._lib.ITSCAM_getLastError()
+                _raise_for_error(result, error_msg.decode("utf-8") if error_msg else "")
+
+    def set_receive_all_snapshots(self, enabled: bool) -> None:
+        """
+        Also receive the snapshots other binary clients request (default: off).
+
+        Call it before subscribing: it takes effect with the next subscription,
+        and is restored on reconnect. Needs firmware v1.7.11: v1.7.10
+        ignores it, and older ones always send every client's snapshots.
+        """
+        with self._native.use() as h:
+            if h is None:
+                raise RuntimeError("Client has been closed")
+
+            result = self._lib.ITSCAM_Client_setReceiveAllSnapshots(h, 1 if enabled else 0)
 
             if result != ErrorCode.OK:
                 error_msg = self._lib.ITSCAM_getLastError()
@@ -605,10 +634,9 @@ class ItscamClient:
         
         info = FrameInfo(
             request_id=native_info.requestId,
-            scenario=native_info.scenario,
             multi_exp_index=native_info.multiExpIndex,
             multi_exp_length=native_info.multiExpLength,
-            timestamp_us=native_info.timestampUs,
+            timestamp_us=_timestamp_us(native_info.timestamp),
             width=native_info.width,
             height=native_info.height,
             plates=plates

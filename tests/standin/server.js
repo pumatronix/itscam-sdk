@@ -20,6 +20,11 @@
  *  self-signed certificate in tls/: for 127.0.0.1 and localhost, valid for a
  *  century, and trusted by nobody.  A client must refuse it until it is told
  *  to trust tls/cert.pem.  The key is public: never use it for anything else.
+ *
+ *  BINARY_PORT (default 18060) speaks enough of the binary protocol to connect
+ *  and subscribe.  Each subscription to snapshot images is answered with one:
+ *  request 1, which the camera sends to every subscriber, or request 2, taken
+ *  by another client, when the subscription asks for those too (snapshotall).
  */
 
 "use strict";
@@ -28,6 +33,7 @@ const crypto = require("crypto");
 const fs = require("fs");
 const http = require("http");
 const https = require("https");
+const net = require("net");
 const path = require("path");
 
 // What the smoke tests expect, in every language
@@ -205,10 +211,74 @@ tlsServer.on("upgrade", upgrade);
 // A client that refuses the certificate drops the handshake: not an error
 tlsServer.on("tlsClientError", () => {});
 
+// --- Binary protocol (the parts the smoke tests use) ------------------------
+
+const OP_NACK = 1, OP_IMGPKG_SNAPSHOT = 267, OP_SET_CALLBACKS = 513;
+
+function crc16(data) {   // XMODEM
+    let crc = 0;
+    for (const byte of data) {
+        crc ^= byte << 8;
+        for (let i = 0; i < 8; i++) crc = (crc & 0x8000 ? (crc << 1) ^ 0x1021 : crc << 1) & 0xffff;
+    }
+    return crc;
+}
+
+function withCrc(data) {
+    const crc = Buffer.alloc(2);
+    crc.writeUInt16BE(crc16(data));
+    return Buffer.concat([data, crc]);
+}
+
+function binaryMessage(op, id, body) {
+    const header = Buffer.alloc(11);
+    header[0] = 0x66;
+    header.writeUInt32BE(body.length, 1);
+    header.writeUInt16BE(op, 5);
+    header.writeUInt32BE(id, 7);
+    return Buffer.concat([withCrc(header), body.length ? withCrc(body) : body]);
+}
+
+function snapshotMessage(id, rid) {
+    const meta = Buffer.from(JSON.stringify(
+        { rid, framecount: rid, quality: 85, multExp: { len: 1, pos: 1 } }), "utf8");
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(meta.length);
+    return binaryMessage(OP_IMGPKG_SNAPSHOT, id, Buffer.concat([length, meta, snapshotJpeg()]));
+}
+
+const binaryServer = net.createServer((socket) => {
+    let buf = Buffer.alloc(0), eventId = 1;
+    socket.on("error", () => {});
+    socket.on("data", (chunk) => {
+        buf = Buffer.concat([buf, chunk]);
+        while (buf.length >= 13) {
+            const size = buf.readUInt32BE(1), op = buf.readUInt16BE(5), id = buf.readUInt32BE(7);
+            const total = 13 + (size ? size + 2 : 0);
+            if (buf.length < total) return;
+            const body = buf.subarray(13, 13 + size);
+            buf = buf.subarray(total);
+            console.log(`binary op ${op} ${body}`);
+            // Every request succeeds, answered with what it asked for
+            socket.write(binaryMessage(op, id, op === OP_NACK ? Buffer.alloc(0) : body));
+            if (op !== OP_SET_CALLBACKS) continue;
+            const events = JSON.parse(body.toString("utf8"));
+            if (events.snapshotjpeg || events.snapshotimgpkg) {
+                socket.write(snapshotMessage(eventId, events.snapshotall ? 2 : 1));
+                eventId += 2;
+            }
+        }
+    });
+});
+
 const port = Number(process.env.PORT || 18080);
 const tlsPort = Number(process.env.TLS_PORT || 18443);
-tlsServer.listen(tlsPort, process.env.HOST || "0.0.0.0", () => {
-    server.listen(port, process.env.HOST || "0.0.0.0", () => {
-        console.log(`stand-in listening on ${port} (TLS on ${tlsPort})`);
+const binaryPort = Number(process.env.BINARY_PORT || 18060);
+const host = process.env.HOST || "0.0.0.0";
+binaryServer.listen(binaryPort, host, () => {
+    tlsServer.listen(tlsPort, host, () => {
+        server.listen(port, host, () => {
+            console.log(`stand-in listening on ${port} (TLS on ${tlsPort}, binary on ${binaryPort})`);
+        });
     });
 });
