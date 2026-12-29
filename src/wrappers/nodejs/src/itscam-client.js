@@ -255,6 +255,22 @@ class ItscamClient {
         });
     }
 
+    /**
+     * Also receive the snapshots other binary clients request (default: off).
+     * Call it before subscribing: it takes effect with the next subscription,
+     * and is restored on reconnect. Needs firmware v1.7.11: v1.7.10 ignores it,
+     * and older ones always send every client's snapshots.
+     */
+    setReceiveAllSnapshots(enabled) {
+        const h = this._begin();
+        try {
+            const rc = fns.Client_setReceiveAllSnapshots(h, enabled ? 1 : 0);
+            checkCall(rc, 'setReceiveAllSnapshots');
+        } finally {
+            this._end();
+        }
+    }
+
     subscribe(events, timeoutMs = 10000) {
         const h = this._begin();
         try {

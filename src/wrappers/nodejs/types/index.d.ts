@@ -159,6 +159,9 @@ declare module '@pumatronix/itscam-sdk' {
                            timeoutMs?: number): void;
         subscribeCapturesAsync(config?: CaptureSubscriptionConfig,
                                timeoutMs?: number): Promise<void>;
+        /** Also receive the snapshots other binary clients request (default:
+         *  off). Takes effect with the next subscription. Firmware v1.7.11. */
+        setReceiveAllSnapshots(enabled: boolean): void;
 
         captureSnapshot(timeoutMs?: number): CaptureResult[];
         captureSnapshotAsync(timeoutMs?: number): Promise<CaptureResult[]>;

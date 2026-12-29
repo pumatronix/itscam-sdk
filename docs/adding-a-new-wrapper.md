@@ -89,7 +89,7 @@ Use os Java/Node.js wrappers como referência. Cada item é obrigatório (ou exp
     - Binary: `authenticate(password)`.
     - REST: `login(user, pass)` **+ documentação explícita** que REST sempre exige auth.
     - CGI: `login(...)` opt-in, `setBasicAuth`, `setAuthToken`. **NÃO** chame login em código library / examples por default. Veja [`AGENTS.md`](../AGENTS.md) §10 (anti-patterns).
-- [ ] **Capture (binary):** `captureSnapshot`, `getLastFrame`, `subscribe`, `subscribeCaptures`.
+- [ ] **Capture (binary):** `captureSnapshot`, `getLastFrame`, `subscribe`, `subscribeCaptures`, `setReceiveAllSnapshots`.
 - [ ] **Profiles (binary):** `getActiveProfileId`, `setActiveProfile`, `listProfiles`.
 - [ ] **REST verbs:** `httpGet`, `httpPut`, `httpPost`, `httpDelete`, `patchJson`. **Setters tipados são o caminho preferencial para writes** — usam serialização parcial (fields não setados são omitidos do body PUT). O `patchJson` genérico permanece disponível para payloads não tipados ou endpoints sem typed helper.
 - [ ] **REST typed helpers:** Pelo menos `getProfiles`, `getOcrConfig`/`setOcrConfig`, `getAnalyticsConfig`/`setAnalyticsConfig`, `getClassifierConfig`/`setClassifierConfig`, `getLanesConfig`/`setLanesConfig`, `getItscamproConfig`/`setItscamproConfig`, `getVolatileInfo`. Decidir se retorna struct/typed (preferido se a linguagem tem POCOs com codegen, veja §6.6) ou JSON cru.

@@ -147,6 +147,22 @@ namespace Pumatronix.Itscam
         }
 
         /// <summary>
+        /// Also receive the snapshots other binary clients request (default:
+        /// off). Call it before subscribing: it takes effect with the next
+        /// subscription, and is restored on reconnect. Needs firmware v1.7.11:
+        /// v1.7.10 ignores it, and older ones always send every client's snapshots.
+        /// </summary>
+        public Task SetReceiveAllSnapshotsAsync(bool enabled)
+        {
+            return _native.UseAsync(h =>
+            {
+                var rc = NativeMethods.ItscamClient_setReceiveAllSnapshots(
+                    h, enabled ? 1 : 0);
+                ItscamException.ThrowIfFailed(rc, "setReceiveAllSnapshots");
+            });
+        }
+
+        /// <summary>
         /// Request a snapshot and return all resulting frames synchronously.
         /// Snapshot callbacks may also fire if subscribed.
         /// </summary>

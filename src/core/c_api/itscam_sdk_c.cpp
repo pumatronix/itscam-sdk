@@ -242,6 +242,18 @@ ITSCAM_ErrorCode ITSCAM_Client_subscribeCaptures(
     return ITSCAM_OK;
 }
 
+ITSCAM_ErrorCode ITSCAM_Client_setReceiveAllSnapshots(
+    ITSCAM_Client* client,
+    int enabled)
+{
+    if (!client || !client->impl) {
+        setLastError("Null client handle");
+        return ITSCAM_ERROR_NULL_HANDLE;
+    }
+    client->impl->setReceiveAllSnapshots(enabled != 0);
+    return ITSCAM_OK;
+}
+
 //=========================================================================
 // Capture
 //=========================================================================

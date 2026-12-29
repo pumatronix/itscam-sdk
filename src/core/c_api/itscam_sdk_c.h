@@ -282,6 +282,23 @@ ITSCAM_C_API ITSCAM_ErrorCode ITSCAM_Client_subscribeCaptures(
     const ITSCAM_CaptureSubscriptionConfig* config,
     uint32_t timeoutMs);
 
+/**
+ * @brief Also receive the snapshots other binary clients request.
+ *
+ * Off by default: the snapshot events bring only this client's own snapshots
+ * and those requested over HTTP or other protocols. Call it before subscribing:
+ * it takes effect with the next subscription, and is restored on reconnect.
+ * Needs firmware v1.7.11: v1.7.10 ignores it, and older ones always send every
+ * client's snapshots.
+ *
+ * @param client  Client handle.
+ * @param enabled 0 = false, nonzero = true.
+ * @return ITSCAM_OK on success, error code on failure.
+ */
+ITSCAM_C_API ITSCAM_ErrorCode ITSCAM_Client_setReceiveAllSnapshots(
+    ITSCAM_Client* client,
+    int enabled);
+
 /* ============================================================================
  *  Capture
  * ============================================================================ */

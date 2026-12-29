@@ -70,6 +70,15 @@ camera.subscribe(ev);
 camera.subscribeCaptures();
 ```
 
+A partir do firmware v1.7.10, um snapshot vai para o client que o pediu. Os eventos de snapshot trazem também os pedidos por HTTP (`snapshot.cgi`) ou por outros protocolos, mas não os de outros clients binários. Uma aplicação que grava tudo o que a câmera captura pede esses snapshots antes de assinar:
+
+```cpp
+camera.setReceiveAllSnapshots(true);
+camera.subscribeCaptures();
+```
+
+Isso exige o firmware v1.7.11: o v1.7.10 ignora o pedido, e os mais antigos sempre enviam os snapshots de todos os clients.
+
 ## Capture
 
 `captureSnapshot()` é *trigger + wait*. Devolve `Result<std::vector<CaptureResult>>`; um entry por exposure step.

@@ -159,6 +159,27 @@ internal static class Program
             catch (ItscamException e) { Check(true, "binary connect to a closed port fails", e.Message); }
         }
 
+        // The stand-in answers each subscription with one snapshot: 1, or 2
+        // (another client's) when the subscription asks for all of them
+        using (var client = new ItscamClient())
+        {
+            long received = 0;
+            client.SnapshotImage += (_, r) => Interlocked.Exchange(ref received, (long)r.Frame.RequestId);
+            try
+            {
+                await client.ConnectAsync(host, ushort.Parse(Env("ITSCAM_TEST_BINARY_PORT", "18060")), 10000);
+                for (var request = 1; request <= 2; request++)
+                {
+                    if (request == 2) await client.SetReceiveAllSnapshotsAsync(true);
+                    await client.SubscribeCapturesAsync();
+                    for (var i = 0; i < 100 && Interlocked.Read(ref received) != request; i++) await Task.Delay(50);
+                    Check(Interlocked.Read(ref received) == request,
+                          request == 1 ? "snapshot subscription" : "other clients' snapshots", $"request {received}");
+                }
+            }
+            catch (ItscamException e) { Check(false, "snapshot subscription", e.Message); }
+        }
+
         Console.WriteLine(_failures > 0 ? "C# smoke: FAILED" : "C# smoke: OK");
         return _failures > 0 ? 1 : 0;
     }

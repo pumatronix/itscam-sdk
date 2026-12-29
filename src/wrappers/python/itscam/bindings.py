@@ -319,6 +319,9 @@ def _setup_prototypes(lib: ctypes.CDLL) -> None:
         ITSCAM_Client, POINTER(ITSCAM_CaptureSubscriptionConfig), c_uint32
     ]
     lib.ITSCAM_Client_subscribeCaptures.restype = c_int
+
+    lib.ITSCAM_Client_setReceiveAllSnapshots.argtypes = [ITSCAM_Client, c_int]
+    lib.ITSCAM_Client_setReceiveAllSnapshots.restype = c_int
     
     # Capture
     lib.ITSCAM_Client_captureSnapshot.argtypes = [

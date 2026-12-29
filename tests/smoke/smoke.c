@@ -8,7 +8,8 @@
  *  (tests/README.md), on the REST and binary clients.
  *
  *  Environment: ITSCAM_TEST_HOST (127.0.0.1), ITSCAM_TEST_PORT (18080),
- *  ITSCAM_TEST_TLS_PORT (18443), ITSCAM_TEST_CA (tests/standin/tls/cert.pem).
+ *  ITSCAM_TEST_TLS_PORT (18443), ITSCAM_TEST_CA (tests/standin/tls/cert.pem),
+ *  ITSCAM_TEST_BINARY_PORT (18060).
  */
 
 #define _POSIX_C_SOURCE 199309L  /* nanosleep */
@@ -52,6 +53,12 @@ static void on_telemetry(const ITSCAM_TelemetryUpdate* update, void* user_data) 
     if (update && update->json && strstr(update->json, "\"version\":1")) {
         __sync_fetch_and_add(&telemetry_received, 1);
     }
+}
+
+static int snapshot_request = 0;
+static void on_snapshot(const ITSCAM_CaptureResult* result, void* user_data) {
+    (void)user_data;
+    __sync_lock_test_and_set(&snapshot_request, (int)ITSCAM_CaptureResult_getInfo(result).requestId);
 }
 
 static const char* env(const char* name, const char* fallback) {
@@ -157,6 +164,26 @@ int main(void) {
         rc = ITSCAM_Client_connect(client, host, 1, 2000, NULL);
         check(rc != ITSCAM_OK, "binary connect to a closed port fails",
               ITSCAM_getLastError());
+        ITSCAM_Client_destroy(client);
+    }
+
+    /* The stand-in answers each subscription with one snapshot: 1, or 2
+     * (another client's) when the subscription asks for all of them */
+    client = ITSCAM_Client_create();
+    if (client) {
+        unsigned short binary_port = (unsigned short)atoi(env("ITSCAM_TEST_BINARY_PORT", "18060"));
+        int expected, i;
+        ITSCAM_Client_onSnapshotImage(client, on_snapshot, NULL);
+        rc = ITSCAM_Client_connect(client, host, binary_port, 10000, NULL);
+        check(rc == ITSCAM_OK, "binary connect", rc == ITSCAM_OK ? "" : ITSCAM_getLastError());
+        for (expected = 1; rc == ITSCAM_OK && expected <= 2; ++expected) {
+            if (expected == 2) rc = ITSCAM_Client_setReceiveAllSnapshots(client, 1);
+            if (rc == ITSCAM_OK) rc = ITSCAM_Client_subscribeCaptures(client, NULL, 10000);
+            for (i = 0; i < 100 && __sync_fetch_and_add(&snapshot_request, 0) != expected; ++i) sleep_ms(50);
+            check(rc == ITSCAM_OK && __sync_fetch_and_add(&snapshot_request, 0) == expected,
+                  expected == 1 ? "snapshot subscription" : "other clients' snapshots",
+                  rc == ITSCAM_OK ? "" : ITSCAM_getLastError());
+        }
         ITSCAM_Client_destroy(client);
     }
 

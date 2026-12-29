@@ -266,6 +266,24 @@ class ItscamClient:
             if result != ErrorCode.OK:
                 error_msg = self._lib.ITSCAM_getLastError()
                 _raise_for_error(result, error_msg.decode("utf-8") if error_msg else "")
+
+    def set_receive_all_snapshots(self, enabled: bool) -> None:
+        """
+        Also receive the snapshots other binary clients request (default: off).
+
+        Call it before subscribing: it takes effect with the next subscription,
+        and is restored on reconnect. Needs firmware v1.7.11: v1.7.10
+        ignores it, and older ones always send every client's snapshots.
+        """
+        with self._native.use() as h:
+            if h is None:
+                raise RuntimeError("Client has been closed")
+
+            result = self._lib.ITSCAM_Client_setReceiveAllSnapshots(h, 1 if enabled else 0)
+
+            if result != ErrorCode.OK:
+                error_msg = self._lib.ITSCAM_getLastError()
+                _raise_for_error(result, error_msg.decode("utf-8") if error_msg else "")
     
     # =========================================================================
     #  Capture

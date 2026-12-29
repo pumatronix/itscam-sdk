@@ -208,6 +208,22 @@ public final class ItscamClient implements AutoCloseable {
         }
     }
 
+    /**
+     * Also receive the snapshots other binary clients request (default: off).
+     * Call it before subscribing: it takes effect with the next subscription,
+     * and is restored on reconnect. Needs firmware v1.7.11: v1.7.10 ignores it,
+     * and older ones always send every client's snapshots.
+     */
+    public void setReceiveAllSnapshots(boolean enabled) {
+        Pointer h = handle.acquire();
+        try {
+            int rc = lib.ITSCAM_Client_setReceiveAllSnapshots(h, enabled ? 1 : 0);
+            ItscamException.throwIfFailed(rc, "setReceiveAllSnapshots");
+        } finally {
+            handle.release();
+        }
+    }
+
     // ====================================================================
     //  Capture
     // ====================================================================
