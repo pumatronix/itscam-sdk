@@ -953,7 +953,7 @@ struct ItscamClient::Impl {
     std::atomic<uint32_t> pingInterval{5};
     std::atomic<uint32_t> defaultTimeout{10000};
     std::atomic<uint32_t> exposureGroupTimeoutMs{5000};
-    uint64_t lastSentTime{0};  // monotonic time in milliseconds
+    std::atomic<uint64_t> lastSentTime{0};  // monotonic time in milliseconds
     std::atomic<uint32_t> lastPingId{0};
     std::atomic<uint32_t> maxPingFailures{10};   // 0 = disabled
     uint32_t consecutivePingFailures = 0;        // guarded by read-loop single-thread
@@ -1781,8 +1781,10 @@ struct ItscamClient::Impl {
             }
 
             // Ping if idle
-            uint64_t now = os::monotonicNow();
-            uint64_t delta = now - lastSentTime;
+            // Read before the clock: another thread may send in between, and
+            // a later time would make the difference wrap around
+            uint64_t lastSent = lastSentTime.load();
+            uint64_t delta = os::monotonicNow() - lastSent;
             if (delta >= (uint64_t)pingInterval.load() * 1000) {
                 sendPing();
             }
@@ -2380,11 +2382,13 @@ struct ItscamClient::Impl {
 
     // -----------------------------------------------------------------------
     // Build / parse trigger config JSON
+    // The camera takes only true/false for a boolean setting: it ignores a
+    // number (0/1) without an error.
     // -----------------------------------------------------------------------
     nlohmann::json buildTriggerConfigJson(const TriggerConfig& cfg,
                                            uint32_t profileId) {
         nlohmann::json data;
-        if (cfg.enabled >= 0)           data["trigger"]["enabled"]         = cfg.enabled;
+        if (cfg.enabled >= 0)           data["trigger"]["enabled"]         = cfg.enabled != 0;
         if (cfg.event != TriggerEvent::Unchanged) {
             data["trigger"]["event"] = triggerEventToStr(cfg.event);
         }
@@ -2470,7 +2474,7 @@ struct ItscamClient::Impl {
     }
 
     // -----------------------------------------------------------------------
-    // Build / parse exposure config JSON
+    // Build / parse exposure config JSON (booleans: see the trigger's)
     // -----------------------------------------------------------------------
     nlohmann::json buildExposureConfigJson(const ExposureConfig& cfg,
                                             uint32_t profileId) {
@@ -2478,7 +2482,7 @@ struct ItscamClient::Impl {
         if (cfg.targetLevel >= 0)
             data["exposure"]["level"]["targetValue"] = cfg.targetLevel;
         if (cfg.shutter.automatic >= 0)
-            data["exposure"]["shutter"]["automatic"] = cfg.shutter.automatic;
+            data["exposure"]["shutter"]["automatic"] = cfg.shutter.automatic != 0;
         if (cfg.shutter.fixedValue >= 0)
             data["exposure"]["shutter"]["fixedValue"] = cfg.shutter.fixedValue;
         if (cfg.shutter.minValue >= 0)
@@ -2486,7 +2490,7 @@ struct ItscamClient::Impl {
         if (cfg.shutter.maxValue >= 0)
             data["exposure"]["shutter"]["maxValue"] = cfg.shutter.maxValue;
         if (cfg.gain.automatic >= 0)
-            data["exposure"]["gain"]["automatic"] = cfg.gain.automatic;
+            data["exposure"]["gain"]["automatic"] = cfg.gain.automatic != 0;
         if (cfg.gain.fixedValue >= 0)
             data["exposure"]["gain"]["fixedValue"] = cfg.gain.fixedValue;
         if (cfg.gain.minValue >= 0)
@@ -2494,7 +2498,7 @@ struct ItscamClient::Impl {
         if (cfg.gain.maxValue >= 0)
             data["exposure"]["gain"]["maxValue"] = cfg.gain.maxValue;
         if (cfg.iris.automatic >= 0)
-            data["exposure"]["iris"]["automatic"] = cfg.iris.automatic;
+            data["exposure"]["iris"]["automatic"] = cfg.iris.automatic != 0;
         if (cfg.iris.fixedValue >= 0)
             data["exposure"]["iris"]["fixedValue"] = cfg.iris.fixedValue;
         return nlohmann::json{{"path", profileBasePath(profileId)}, {"data", data}};
@@ -3285,8 +3289,8 @@ Result<void> ItscamClient::setSnapshotCrop(bool enable,
                                             const ScenarioCrop& crop,
                                             uint32_t timeoutMs) {
     nlohmann::json data;
-    data["snapshotCropEn"] = enable;
-    data["snapshotCrop"] = {{"x0", crop.x0}, {"y0", crop.y0},
+    data["snapshotCrop"] = {{"enable", enable},
+                             {"x0", crop.x0}, {"y0", crop.y0},
                              {"x1", crop.x1}, {"y1", crop.y1}};
     nlohmann::json params = {{"path", "equip.misc"}, {"data", data}};
     auto r = mImpl->syncCall(OP_SET_EQUIP_CFGS, params, timeoutMs);

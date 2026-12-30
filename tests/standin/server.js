@@ -20,6 +20,12 @@
  *  self-signed certificate in tls/: for 127.0.0.1 and localhost, valid for a
  *  century, and trusted by nobody.  A client must refuse it until it is told
  *  to trust tls/cert.pem.  The key is public: never use it for anything else.
+ *
+ *  BINARY_PORT (default 18060) speaks enough of the binary protocol to connect
+ *  and to read and write some settings of the active profile and the snapshot
+ *  crop, which start over with each connection.  As on the camera, a value of another type than the
+ *  setting's (1 for true) is ignored, without an error.  Reading the path
+ *  standin.lastWrite returns the data of the last write, as it was sent.
  */
 
 "use strict";
@@ -28,6 +34,7 @@ const crypto = require("crypto");
 const fs = require("fs");
 const http = require("http");
 const https = require("https");
+const net = require("net");
 const path = require("path");
 
 // What the smoke tests expect, in every language
@@ -205,10 +212,104 @@ tlsServer.on("upgrade", upgrade);
 // A client that refuses the certificate drops the handshake: not an error
 tlsServer.on("tlsClientError", () => {});
 
+// --- Binary protocol (the parts the smoke tests use) ------------------------
+
+const OP_NACK = 1, OP_SET_EQUIP_CFGS = 520;
+
+function crc16(data) {   // XMODEM
+    let crc = 0;
+    for (const byte of data) {
+        crc ^= byte << 8;
+        for (let i = 0; i < 8; i++) crc = (crc & 0x8000 ? (crc << 1) ^ 0x1021 : crc << 1) & 0xffff;
+    }
+    return crc;
+}
+
+function withCrc(data) {
+    const crc = Buffer.alloc(2);
+    crc.writeUInt16BE(crc16(data));
+    return Buffer.concat([data, crc]);
+}
+
+function binaryMessage(op, id, body) {
+    const header = Buffer.alloc(11);
+    header[0] = 0x66;
+    header.writeUInt32BE(body.length, 1);
+    header.writeUInt16BE(op, 5);
+    header.writeUInt32BE(id, 7);
+    return Buffer.concat([withCrc(header), body.length ? withCrc(body) : body]);
+}
+
+const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+
+// The camera's rule (camera-hal, Value::fromJson): a setting keeps its type,
+// and a value of another one, or an unknown setting, is dropped silently
+function writeSettings(settings, data) {
+    for (const [name, value] of Object.entries(data)) {
+        if (isObject(settings[name]) && isObject(value)) writeSettings(settings[name], value);
+        else if (!isObject(settings[name]) && typeof value === typeof settings[name]) settings[name] = value;
+    }
+}
+
+// SET_EQUIP_CFGS: writes `data`, if any, and answers with what is at `path`
+function equipConfigs(state, request) {
+    const { path: target = "", data } = request;
+    if (target === "standin.lastWrite") return state.lastWrite;
+    let node = state.settings;
+    for (const name of target.split(".")) node = isObject(node) ? node[name] : undefined;
+    if (node === undefined) return {};
+    if (isObject(data)) {
+        state.lastWrite = data;
+        if (isObject(node)) writeSettings(node, data);
+    }
+    return node;
+}
+
+const binaryServer = net.createServer((socket) => {
+    const state = {
+        lastWrite: null,
+        settings: { equip: {
+            currProfile: {
+                trigger: { enabled: true, event: "motion", port: 1, minimumInterval: 200, threshold: 10.5 },
+                exposure: {
+                    level: { targetValue: 40.5 },
+                    shutter: { automatic: true, fixedValue: 5000, minValue: 5, maxValue: 6000 },
+                    gain: { automatic: true, fixedValue: 1, minValue: 2, maxValue: 3000 },
+                    iris: { automatic: true, fixedValue: 1000 },
+                },
+            },
+            misc: { snapshotCrop: { enable: false, mode: "static", x0: 0, y0: 0, x1: 0, y1: 0 } },
+        } },
+    };
+    let buf = Buffer.alloc(0);
+    socket.on("error", () => {});
+    socket.on("data", (chunk) => {
+        buf = Buffer.concat([buf, chunk]);
+        while (buf.length >= 13) {
+            const size = buf.readUInt32BE(1), op = buf.readUInt16BE(5), id = buf.readUInt32BE(7);
+            const total = 13 + (size ? size + 2 : 0);
+            if (buf.length < total) return;
+            const body = buf.subarray(13, 13 + size);
+            buf = buf.subarray(total);
+            console.log(`binary op ${op} ${body}`);
+            // Every other request succeeds, answered with what it asked for
+            let answer = op === OP_NACK ? Buffer.alloc(0) : body;
+            if (op === OP_SET_EQUIP_CFGS) {
+                answer = Buffer.from(JSON.stringify(equipConfigs(state, JSON.parse(body.toString("utf8")))), "utf8");
+            }
+            socket.write(binaryMessage(op, id, answer));
+        }
+    });
+});
+
 const port = Number(process.env.PORT || 18080);
 const tlsPort = Number(process.env.TLS_PORT || 18443);
-tlsServer.listen(tlsPort, process.env.HOST || "0.0.0.0", () => {
-    server.listen(port, process.env.HOST || "0.0.0.0", () => {
-        console.log(`stand-in listening on ${port} (TLS on ${tlsPort})`);
+const binaryPort = Number(process.env.BINARY_PORT || 18060);
+const host = process.env.HOST || "0.0.0.0";
+binaryServer.listen(binaryPort, host, () => {
+    tlsServer.listen(tlsPort, host, () => {
+        server.listen(port, host, () => {
+            console.log(`stand-in listening on ${port} (TLS on ${tlsPort}, binary on ${binaryPort})`);
+        });
     });
 });

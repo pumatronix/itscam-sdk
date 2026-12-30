@@ -219,7 +219,7 @@ camera.setSnapshotCrop(true, {100, 100, 700, 500});
 
 ```cpp
 auto cfg = camera.getConfig("equip.autofocus");
-camera.setConfig("equip.autofocus.run", 1);
+camera.setConfig("equip.autofocus.run", true);
 ```
 
 ## Event callbacks
