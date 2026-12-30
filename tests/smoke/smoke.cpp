@@ -8,7 +8,8 @@
  *  checks match the other languages' smoke tests (see tests/README.md).
  *
  *  Environment: ITSCAM_TEST_HOST (127.0.0.1), ITSCAM_TEST_PORT (18080),
- *  ITSCAM_TEST_TLS_PORT (18443), ITSCAM_TEST_CA (tests/standin/tls/cert.pem).
+ *  ITSCAM_TEST_TLS_PORT (18443), ITSCAM_TEST_CA (tests/standin/tls/cert.pem),
+ *  ITSCAM_TEST_BINARY_PORT (18060).
  */
 
 #include <atomic>
@@ -157,6 +158,57 @@ int main() {
         auto connected = client.connect(host, 1, 2000);
         check(!connected, "binary connect to a closed port fails",
               connected ? "connected" : connected.error().message);
+    }
+
+    {
+        // The camera takes only true/false for a boolean setting, and ignores
+        // a number without an error; so does the stand-in.  Check the JSON
+        // sent, and that the setting changed.
+        const uint16_t binaryPort = static_cast<uint16_t>(
+            std::atoi(env("ITSCAM_TEST_BINARY_PORT", "18060").c_str()));
+        ItscamClient client;
+        auto connected = client.connect(host, binaryPort, 10000);
+        check(static_cast<bool>(connected), "binary connect",
+              connected ? "" : connected.error().message);
+        // Everything starts on
+        for (int on = 0; connected && on <= 1; ++on) {
+            const std::string state = on ? "on" : "off";
+
+            TriggerConfig trigger;
+            trigger.enabled = on;
+            auto written = client.setTriggerConfig(trigger);
+            auto sent = client.getConfig("standin.lastWrite");
+            nlohmann::json expectedJson;
+            expectedJson["trigger"]["enabled"] = on == 1;
+            check(written && sent && sent.value() == expectedJson,
+                  ("trigger " + state + " is sent as a boolean").c_str(),
+                  sent ? sent.value().dump() : sent.error().message);
+            auto triggerNow = client.getTriggerConfig();
+            check(triggerNow && triggerNow.value().enabled == on &&
+                      triggerNow.value().event == TriggerEvent::Motion,
+                  ("trigger turned " + state).c_str(),
+                  triggerNow ? "enabled " + std::to_string(triggerNow.value().enabled)
+                             : triggerNow.error().message);
+
+            ExposureConfig exposure;
+            exposure.shutter.automatic = on;
+            exposure.gain.automatic = on;
+            exposure.iris.automatic = on;
+            written = client.setExposureConfig(exposure);
+            sent = client.getConfig("standin.lastWrite");
+            expectedJson = nlohmann::json();
+            for (const char* control : {"shutter", "gain", "iris"})
+                expectedJson["exposure"][control]["automatic"] = on == 1;
+            check(written && sent && sent.value() == expectedJson,
+                  ("automatic exposure " + state + " is sent as booleans").c_str(),
+                  sent ? sent.value().dump() : sent.error().message);
+            auto exposureNow = client.getExposureConfig();
+            check(exposureNow && exposureNow.value().shutter.automatic == on &&
+                      exposureNow.value().gain.automatic == on &&
+                      exposureNow.value().iris.automatic == on,
+                  ("automatic exposure turned " + state).c_str(),
+                  exposureNow ? "" : exposureNow.error().message);
+        }
     }
 
     std::printf("%s\n", failures ? "C++ smoke: FAILED" : "C++ smoke: OK");
