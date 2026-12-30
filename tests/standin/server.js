@@ -22,8 +22,8 @@
  *  to trust tls/cert.pem.  The key is public: never use it for anything else.
  *
  *  BINARY_PORT (default 18060) speaks enough of the binary protocol to connect
- *  and to read and write some settings of the active profile, which start over
- *  with each connection.  As on the camera, a value of another type than the
+ *  and to read and write some settings of the active profile and the snapshot
+ *  crop, which start over with each connection.  As on the camera, a value of another type than the
  *  setting's (1 for true) is ignored, without an error.  Reading the path
  *  standin.lastWrite returns the data of the last write, as it was sent.
  */
@@ -268,15 +268,18 @@ function equipConfigs(state, request) {
 const binaryServer = net.createServer((socket) => {
     const state = {
         lastWrite: null,
-        settings: { equip: { currProfile: {
-            trigger: { enabled: true, event: "motion", port: 1, minimumInterval: 200, threshold: 10.5 },
-            exposure: {
-                level: { targetValue: 40.5 },
-                shutter: { automatic: true, fixedValue: 5000, minValue: 5, maxValue: 6000 },
-                gain: { automatic: true, fixedValue: 1, minValue: 2, maxValue: 3000 },
-                iris: { automatic: true, fixedValue: 1000 },
+        settings: { equip: {
+            currProfile: {
+                trigger: { enabled: true, event: "motion", port: 1, minimumInterval: 200, threshold: 10.5 },
+                exposure: {
+                    level: { targetValue: 40.5 },
+                    shutter: { automatic: true, fixedValue: 5000, minValue: 5, maxValue: 6000 },
+                    gain: { automatic: true, fixedValue: 1, minValue: 2, maxValue: 3000 },
+                    iris: { automatic: true, fixedValue: 1000 },
+                },
             },
-        } } },
+            misc: { snapshotCrop: { enable: false, mode: "static", x0: 0, y0: 0, x1: 0, y1: 0 } },
+        } },
     };
     let buf = Buffer.alloc(0);
     socket.on("error", () => {});

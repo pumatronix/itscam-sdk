@@ -209,6 +209,24 @@ int main() {
                   ("automatic exposure turned " + state).c_str(),
                   exposureNow ? "" : exposureNow.error().message);
         }
+
+        // The camera ignores a setting it doesn't know as silently: read the
+        // crop back too.  It starts off.
+        for (int on = 1; connected && on >= 0; --on) {
+            ScenarioCrop crop;
+            crop.x0 = 100;
+            crop.y0 = 110;
+            crop.x1 = 700;
+            crop.y1 = 510;
+            auto written = client.setSnapshotCrop(on == 1, crop);
+            auto cropNow = client.getConfig("equip.misc.snapshotCrop");
+            const nlohmann::json expectedCrop = {
+                {"enable", on == 1}, {"mode", "static"},
+                {"x0", 100}, {"y0", 110}, {"x1", 700}, {"y1", 510}};
+            check(written && cropNow && cropNow.value() == expectedCrop,
+                  on ? "snapshot crop turned on" : "snapshot crop turned off",
+                  cropNow ? cropNow.value().dump() : cropNow.error().message);
+        }
     }
 
     std::printf("%s\n", failures ? "C++ smoke: FAILED" : "C++ smoke: OK");

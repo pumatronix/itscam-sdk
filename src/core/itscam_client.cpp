@@ -3289,8 +3289,8 @@ Result<void> ItscamClient::setSnapshotCrop(bool enable,
                                             const ScenarioCrop& crop,
                                             uint32_t timeoutMs) {
     nlohmann::json data;
-    data["snapshotCropEn"] = enable;
-    data["snapshotCrop"] = {{"x0", crop.x0}, {"y0", crop.y0},
+    data["snapshotCrop"] = {{"enable", enable},
+                             {"x0", crop.x0}, {"y0", crop.y0},
                              {"x1", crop.x1}, {"y1", crop.y1}};
     nlohmann::json params = {{"path", "equip.misc"}, {"data", data}};
     auto r = mImpl->syncCall(OP_SET_EQUIP_CFGS, params, timeoutMs);
