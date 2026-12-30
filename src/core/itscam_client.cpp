@@ -953,7 +953,7 @@ struct ItscamClient::Impl {
     std::atomic<uint32_t> pingInterval{5};
     std::atomic<uint32_t> defaultTimeout{10000};
     std::atomic<uint32_t> exposureGroupTimeoutMs{5000};
-    uint64_t lastSentTime{0};  // monotonic time in milliseconds
+    std::atomic<uint64_t> lastSentTime{0};  // monotonic time in milliseconds
     std::atomic<uint32_t> lastPingId{0};
     std::atomic<uint32_t> maxPingFailures{10};   // 0 = disabled
     uint32_t consecutivePingFailures = 0;        // guarded by read-loop single-thread
@@ -1781,8 +1781,10 @@ struct ItscamClient::Impl {
             }
 
             // Ping if idle
-            uint64_t now = os::monotonicNow();
-            uint64_t delta = now - lastSentTime;
+            // Read before the clock: another thread may send in between, and
+            // a later time would make the difference wrap around
+            uint64_t lastSent = lastSentTime.load();
+            uint64_t delta = os::monotonicNow() - lastSent;
             if (delta >= (uint64_t)pingInterval.load() * 1000) {
                 sendPing();
             }
